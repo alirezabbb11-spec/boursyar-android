@@ -4,7 +4,8 @@ name: Build Boursyar APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -32,19 +33,26 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-       - name: Extract Boursyar project
+      - name: Extract Boursyar project
         run: |
           ZIP_FILE=$(find . -maxdepth 4 -type f -iname "*.zip" -print -quit)
           if [ -z "$ZIP_FILE" ]; then
             echo "ZIP file not found"
-            find . -maxdepth 4 -type f
             exit 1
           fi
           echo "Found ZIP: $ZIP_FILE"
           mkdir -p source
           unzip -o "$ZIP_FILE" -d source
+
+      - name: Check project files
+        run: |
+          test -f source/boursyar_final_source/android/settings.gradle
+          test -f source/boursyar_final_source/android/app/build.gradle
+          echo "Project files found."
+
       - name: Build APK
         run: gradle --no-daemon :app:assembleDebug
         working-directory: source/boursyar_final_source/android
@@ -55,4 +63,3 @@ jobs:
           name: boursyar-apk
           path: source/boursyar_final_source/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          
