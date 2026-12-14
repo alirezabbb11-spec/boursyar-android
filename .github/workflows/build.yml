@@ -27,9 +27,8 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Install Android SDK packages
-          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
-
+      -       - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
       - name: Extract Boursyar project
         run: |
           unzip -o boursyar_direct_phone_source.zip -d source
