@@ -16,7 +16,6 @@ jobs:
       - name: Extract project
         run: |
           unzip -o boursyar_direct_phone_source.zip -d source
-          find source -name gradlew -type f
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -25,18 +24,18 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
-      - name: Build APK
+      - name: Locate Gradle wrapper
         run: |
-          PROJECT=$(find source -name settings.gradle -o -name settings.gradle.kts | head -1)
-          if [ -z "$PROJECT" ]; then
-            echo "Android project not found"
+          WRAPPER=$(find source -type f -name gradlew | head -1)
+          if [ -z "$WRAPPER" ]; then
+            echo "Gradle wrapper not found"
+            find source -maxdepth 5 -type f | head -100
             exit 1
           fi
-          DIR=$(dirname "$PROJECT")
-          chmod +x "$DIR/gradlew"
-          cd "$DIR"
+          chmod +x "$WRAPPER"
+          cd "$(dirname "$WRAPPER")"
           ./gradlew assembleDebug
 
       - name: Upload APK
