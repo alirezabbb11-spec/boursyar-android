@@ -1,9 +1,12 @@
 name: Build Boursyar APK
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -13,33 +16,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract project
-        run: |
-          unzip -o boursyar_direct_phone_source.zip -d source
-
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Locate Gradle wrapper
+      - name: Install Android SDK packages
         run: |
-          WRAPPER=$(find source -type f -name gradlew | head -1)
-          if [ -z "$WRAPPER" ]; then
-            echo "Gradle wrapper not found"
-            find source -maxdepth 5 -type f | head -100
-            exit 1
-          fi
-          chmod +x "$WRAPPER"
-          cd "$(dirname "$WRAPPER")"
-          ./gradlew assembleDebug
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses || true
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract Boursyar project
+        run: |
+          unzip -o boursyar_direct_phone_source.zip -d source
+
+      - name: Build APK
+        run: gradle --no-daemon :app:assembleDebug
+        working-directory: source/boursyar_final_source/android
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: boursyar-apk
-          path: source/**/build/outputs/apk/debug/*.apk
+          path: source/boursyar_final_source/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
