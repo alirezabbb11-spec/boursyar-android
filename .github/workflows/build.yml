@@ -28,8 +28,6 @@ jobs:
           gradle-version: '8.9'
 
       - name: Install Android SDK packages
-        run: |
-          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses || true
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract Boursyar project
