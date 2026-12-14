@@ -34,9 +34,17 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Extract Boursyar project
-        run: unzip -o "boursyar direct phone source.zip" -d source
-
+       - name: Extract Boursyar project
+        run: |
+          ZIP_FILE=$(find . -maxdepth 4 -type f -iname "*.zip" -print -quit)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ZIP file not found"
+            find . -maxdepth 4 -type f
+            exit 1
+          fi
+          echo "Found ZIP: $ZIP_FILE"
+          mkdir -p source
+          unzip -o "$ZIP_FILE" -d source
       - name: Build APK
         run: gradle --no-daemon :app:assembleDebug
         working-directory: source/boursyar_final_source/android
