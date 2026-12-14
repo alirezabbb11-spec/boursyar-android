@@ -7,59 +7,35 @@ on:
     branches:
       - main
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: دریافت فایل‌ها
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: نصب Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: نصب Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK packages
+      - name: بررسی فایل‌های پروژه
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          echo "Project files:"
+          find . -maxdepth 5 -type f
 
-      - name: Extract Boursyar project
-        run: |
-          ZIP_FILE=$(find . -maxdepth 4 -type f -iname "*.zip" -print -quit)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ZIP file not found"
-            exit 1
-          fi
-          echo "Found ZIP: $ZIP_FILE"
-          mkdir -p source
-          unzip -o "$ZIP_FILE" -d source
+      - name: ساخت APK
+        run: gradle assembleDebug
 
-      - name: Check project files
-        run: |
-          test -f source/boursyar_final_source/android/settings.gradle
-          test -f source/boursyar_final_source/android/app/build.gradle
-          echo "Project files found."
-
-      - name: Build APK
-        run: gradle --no-daemon :app:assembleDebug
-        working-directory: source/boursyar_final_source/android
-
-      - name: Upload APK
+      - name: ذخیره APK
         uses: actions/upload-artifact@v4
         with:
-          name: boursyar-apk
-          path: source/boursyar_final_source/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: boursyar-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
