@@ -24,7 +24,7 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v4
 
       - name: Locate Gradle wrapper
         run: |
