@@ -71,10 +71,20 @@ def signals():
         valid_rows = 0
 
         for item in rows:
-            if item.get("blDs"):
+            symbol = str(item.get("lva", "")).strip()
+            description = str(item.get("lvc", "")).strip()
+
+            excluded = ["اختیار", "صندوق", "اوراق", "گواهی"]
+
+            if (
+                item.get("blDs")
+                and symbol
+                and not any(ch.isdigit() for ch in symbol)
+                and not any(word in description for word in excluded)
+            ):
                 return {
                     "test": "orderbook",
-                    "symbol": item.get("lva"),
+                    "symbol": symbol,
                     "orders": item.get("blDs")
                 }
                 
