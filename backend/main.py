@@ -71,6 +71,13 @@ def signals():
         valid_rows = 0
 
         for item in rows:
+            if item.get("blDs"):
+                return {
+                    "test": "orderbook",
+                    "symbol": item.get("lva"),
+                    "orders": item.get("blDs")
+                }
+                
             if not isinstance(item, dict):
                 continue
 
