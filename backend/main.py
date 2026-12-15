@@ -84,6 +84,7 @@ def signals():
             ):
                 return {
                     "test": "orderbook",
+                    "insCode": item.get("insCode"),
                     "symbol": symbol,
                     "orders": item.get("blDs")
                 }
