@@ -103,18 +103,20 @@ def signals():
             if value <= 0 or trades <= 0 or volume <= 0:
                 continue
 
+            
             change = ((close / yesterday) - 1) * 100
-volume_ratio = (
-    volume / base_volume
-    if base_volume > 0 else 0
-)
 
-# حذف داده‌های غیرعادی تا زمان بررسی نوع نماد
-if abs(change) > 5:
-    continue
+            volume_ratio = (
+                volume / base_volume
+                if base_volume > 0 else 0
+            )
 
-if volume_ratio > 10:
-    continue
+            if abs(change) > 5:
+                continue
+
+            if volume_ratio > 10:
+                continue
+                
             if change >= 1 and last >= close:
                 action = "بررسی خرید"
                 direction_score = min(change, 5) * 6
