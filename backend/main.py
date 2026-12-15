@@ -136,6 +136,9 @@ def signals():
                 timezone.utc
             ).isoformat(),
             "market_rows": len(rows),
+            "top_level_keys": list(data.keys()),
+"first_row_keys": list(rows[0].keys()) if rows and isinstance(rows[0], dict) else [],
+"first_row_sample": rows[0] if rows and isinstance(rows[0], dict) else {},
             "valid_rows": sum(
                 1 for item in rows
                 if item.get("lVal18AFC")
