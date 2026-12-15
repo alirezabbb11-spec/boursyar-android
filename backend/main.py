@@ -45,7 +45,7 @@ def signals():
             "paperTypes[6]": 7,
             "paperTypes[7]": 8,
             "paperTypes[8]": 9,
-            "withBestLimits": "false",
+            "withBestLimits": "true",
             "hEven": 0,
             "RefID": 0
         }
