@@ -1,6 +1,5 @@
 
 from datetime import datetime, timezone
-
 import math
 import requests
 from fastapi import FastAPI, HTTPException
@@ -8,10 +7,7 @@ from fastapi import FastAPI, HTTPException
 app = FastAPI(title="Boursyar API")
 
 BASE_URL = "https://cdn.tsetmc.com/api"
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0"
-}
+HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 
 def number(value):
@@ -22,12 +18,17 @@ def number(value):
         return 0
 
 
+def get_value(item, *keys):
+    for key in keys:
+        value = item.get(key)
+        if value is not None and value != "":
+            return value
+    return 0
+
+
 @app.get("/health")
 def health():
-    return {
-        "status": "ok",
-        "service": "Boursyar"
-    }
+    return {"status": "ok", "service": "Boursyar"}
 
 
 @app.get("/signals")
@@ -64,39 +65,57 @@ def signals():
             rows = rows.get("marketwatch", [])
 
         if not isinstance(rows, list):
-            raise ValueError("ساختار اطلاعات بازار قابل شناسایی نیست")
+            raise ValueError("ساختار اطلاعات بازار نامعتبر است")
 
         candidates = []
+        valid_rows = 0
 
         for item in rows:
-            symbol = item.get("lVal18AFC")
-            close = number(item.get("pClosing"))
-            last = number(item.get("pDrCotVal"))
-            yesterday = number(item.get("priceYesterday"))
-            volume = number(item.get("qTotTran5J"))
-            value = number(item.get("qTotCap"))
-            trades = number(item.get("zTotTran"))
-            base_volume = number(item.get("baseVol"))
+            if not isinstance(item, dict):
+                continue
 
-            if not symbol or close <= 0 or yesterday <= 0:
+            symbol = str(
+                get_value(item, "lva", "lVal18AFC")
+            ).strip()
+
+            # حذف اختیار معامله و نمادهای دارای شماره
+            if (
+                not symbol
+                or any(ch.isdigit() for ch in symbol)
+                or "اختيار" in symbol
+                or "اختیار" in symbol
+            ):
+                continue
+
+            close = number(get_value(item, "pcl", "pClosing"))
+            yesterday = number(get_value(item, "py", "priceYesterday"))
+            last = number(get_value(item, "pdv", "pDrCotVal"))
+            volume = number(get_value(item, "qtj", "qTotTran5J"))
+            value = number(get_value(item, "qtc", "qTotCap"))
+            trades = number(get_value(item, "ztt", "zTotTran"))
+            base_volume = number(get_value(item, "bv", "baseVol"))
+
+            if close <= 0 or yesterday <= 0:
+                continue
+
+            valid_rows += 1
+
+            if value <= 0 or trades <= 0 or volume <= 0:
                 continue
 
             change = ((close / yesterday) - 1) * 100
-
-            if value <= 0 or trades <= 0:
-                continue
 
             volume_ratio = (
                 volume / base_volume
                 if base_volume > 0 else 0
             )
 
-            if change >= 0.5 and last >= close:
+            if change >= 1 and last >= close:
                 action = "بررسی خرید"
                 direction_score = min(change, 5) * 6
 
-            elif change <= -0.5 and last <= close:
-                action = "احتیاط / بررسی فروش"
+            elif change <= -1 and last <= close:
+                action = "بررسی فروش"
                 direction_score = min(abs(change), 5) * 6
 
             else:
@@ -113,17 +132,14 @@ def signals():
                 continue
 
             candidates.append({
-                "symbol": str(symbol).strip(),
+                "symbol": symbol,
                 "action": action,
                 "score": score,
                 "reason": (
-                    f"تغییر قیمت پایانی: {change:.2f} درصد"
-                    f" | نسبت حجم به حجم مبنا: "
-                    f"{volume_ratio:.2f}"
+                    f"تغییر قیمت: {change:.2f} درصد"
+                    f" | نسبت حجم به حجم مبنا: {volume_ratio:.2f}"
                     f" | تعداد معاملات: {int(trades)}"
-                ),
-                "price_change": round(change, 2),
-                "volume_ratio": round(volume_ratio, 2)
+                )
             })
 
         candidates.sort(
@@ -132,29 +148,15 @@ def signals():
         )
 
         return {
-            "updated_at": datetime.now(
-                timezone.utc
-            ).isoformat(),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
             "market_rows": len(rows),
-            "top_level_keys": list(data.keys()),
-"first_row_keys": list(rows[0].keys()) if rows and isinstance(rows[0], dict) else [],
-"first_row_sample": rows[0] if rows and isinstance(rows[0], dict) else {},
-            "valid_rows": sum(
-                1 for item in rows
-                if item.get("lVal18AFC")
-                and number(item.get("pClosing")) > 0
-                and number(item.get("priceYesterday")) > 0
-            ),
+            "valid_rows": valid_rows,
             "signals": candidates[:2],
             "notice": (
-                "این رتبه‌بندی آزمایشی و مبتنی بر داده‌های "
-                "تابلوی بازار است؛ پیش‌بینی قطعی یا توصیه "
-                "سرمایه‌گذاری نیست."
+                "این رتبه‌بندی آزمایشی است و توصیه قطعی "
+                "سرمایه‌گذاری محسوب نمی‌شود."
             )
         }
 
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=str(error)
-        )
+        raise HTTPException(status_code=500, detail=str(error))
