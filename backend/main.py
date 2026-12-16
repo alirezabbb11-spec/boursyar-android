@@ -116,21 +116,7 @@ def signals():
                 if buy_volume > 0 and sell_volume > 0
                 else 0
             )
-            orders = item.get("blDs", [])
 
-            buy_volume = 0
-            sell_volume = 0
-
-            if isinstance(orders, list):
-                for order in orders:
-                    if isinstance(order, dict):
-                        buy_volume += number(order.get("qmd"))
-                        sell_volume += number(order.get("qmo"))
-
-            order_ratio = (
-                buy_volume / sell_volume
-                if buy_volume > 0 and sell_volume > 0
-                else 0
             )  
             if buy_volume > 0 or sell_volume > 0:
                 item["orderbook_test"] = {
