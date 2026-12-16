@@ -132,7 +132,12 @@ def signals():
                 if buy_volume > 0 and sell_volume > 0
                 else 0
                     )
-            
+                        if buy_volume > 0 or sell_volume > 0:
+                item["orderbook_test"] = {
+                    "buy_volume": buy_volume,
+                    "sell_volume": sell_volume,
+                    "ratio": round(order_ratio, 2)
+                        }
             if close <= 0 or yesterday <= 0:
                 continue
 
@@ -197,6 +202,10 @@ def signals():
             "market_rows": len(rows),
             "valid_rows": valid_rows,
             "signals": candidates[:2],
+            "orderbook_debug": [
+    item.get("orderbook_test")
+    for item in candidates[:2]
+],
             "notice": (
                 "این رتبه‌بندی آزمایشی است و توصیه قطعی "
                 "سرمایه‌گذاری محسوب نمی‌شود."
