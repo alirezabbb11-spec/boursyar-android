@@ -1,11 +1,18 @@
 
 from datetime import datetime, timezone
 import math
+import socket
 import requests
 from fastapi import FastAPI, HTTPException
 
 app = FastAPI(title="Boursyar API")
-
+@app.get("/test-tsetmc")
+def test_tsetmc():
+    try:
+        ip = socket.gethostbyname("cdn.tsetmc.com")
+        return {"status": "ok", "ip": ip}
+    except Exception as e:
+        return {"status": "error", "detail": str(e)}
 BASE_URL = "https://cdn.tsetmc.com/api"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
