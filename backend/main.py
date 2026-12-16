@@ -101,6 +101,23 @@ def signals():
             trades = number(get_value(item, "ztt", "zTotTran"))
             base_volume = number(get_value(item, "bv", "baseVol"))
 
+            orders = item.get("blDs", [])
+
+            buy_volume = 0
+            sell_volume = 0
+
+            if isinstance(orders, list):
+                for order in orders:
+                    if isinstance(order, dict):
+                        buy_volume += number(order.get("qmd"))
+                        sell_volume += number(order.get("qmo"))
+
+            order_ratio = (
+                buy_volume / sell_volume
+                if buy_volume > 0 and sell_volume > 0
+                else 0
+                    )
+            
             if close <= 0 or yesterday <= 0:
                 continue
 
