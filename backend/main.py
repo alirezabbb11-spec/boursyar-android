@@ -13,6 +13,23 @@ def test_tsetmc():
         return {"status": "ok", "ip": ip}
     except Exception as e:
         return {"status": "error", "detail": str(e)}
+        @app.get("/test-https")
+def test_https():
+    try:
+        response = requests.get(
+            "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch",
+            timeout=15
+        )
+        return {
+            "status": "ok",
+            "http_status": response.status_code,
+            "content_length": len(response.content)
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
 BASE_URL = "https://cdn.tsetmc.com/api"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
