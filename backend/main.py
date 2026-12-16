@@ -184,12 +184,12 @@ def signals():
             candidates.append({
                 "symbol": symbol,
                 "action": action,
-                "score": score,
                 "reason": (
                     f"تغییر قیمت: {change:.2f} درصد"
                     f" | نسبت حجم به حجم مبنا: {volume_ratio:.2f}"
                     f" | تعداد معاملات: {int(trades)}"
-                )
+                ),
+                "orderbook": item.get("orderbook_test")
             })
 
         candidates.sort(
@@ -203,7 +203,7 @@ def signals():
             "valid_rows": valid_rows,
             "signals": candidates[:2],
             "orderbook_debug": [
-    item.get("orderbook_test")
+    item.get("orderbook")
     for item in candidates[:2]
 ],
             "notice": (
