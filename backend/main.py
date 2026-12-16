@@ -184,6 +184,7 @@ def signals():
             candidates.append({
                 "symbol": symbol,
                 "action": action,
+                "score": score,
                 "reason": (
                     f"تغییر قیمت: {change:.2f} درصد"
                     f" | نسبت حجم به حجم مبنا: {volume_ratio:.2f}"
