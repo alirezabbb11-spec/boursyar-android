@@ -5,7 +5,10 @@ import socket
 import requests
 from fastapi import FastAPI, HTTPException
 
+
 app = FastAPI(title="Boursyar API")
+
+
 @app.get("/test-tsetmc")
 def test_tsetmc():
     try:
@@ -13,7 +16,9 @@ def test_tsetmc():
         return {"status": "ok", "ip": ip}
     except Exception as e:
         return {"status": "error", "detail": str(e)}
-        @app.get("/test-https")
+
+
+@app.get("/test-https")
 def test_https():
     try:
         response = requests.get(
@@ -30,6 +35,11 @@ def test_https():
             "status": "error",
             "detail": str(e)
         }
+
+
+BASE_URL = "https://cdn.tsetmc.com/api"
+HEADERS = {"User-Agent": "Mozilla/5.0"}
+
 BASE_URL = "https://cdn.tsetmc.com/api"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
