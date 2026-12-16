@@ -123,7 +123,7 @@ def signals():
                     "buy_volume": buy_volume,
                     "sell_volume": sell_volume,
                     "ratio": round(order_ratio, 2)
-                }
+                
             if close <= 0 or yesterday <= 0:
                 continue
 
