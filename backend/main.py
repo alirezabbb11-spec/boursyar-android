@@ -131,13 +131,13 @@ def signals():
                 buy_volume / sell_volume
                 if buy_volume > 0 and sell_volume > 0
                 else 0
-                    )
-                        if buy_volume > 0 or sell_volume > 0:
+            )  
+            if buy_volume > 0 or sell_volume > 0:
                 item["orderbook_test"] = {
                     "buy_volume": buy_volume,
                     "sell_volume": sell_volume,
                     "ratio": round(order_ratio, 2)
-                        }
+                }
             if close <= 0 or yesterday <= 0:
                 continue
 
