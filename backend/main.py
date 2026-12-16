@@ -117,7 +117,6 @@ def signals():
                 else 0
             )
 
-            )  
             if buy_volume > 0 or sell_volume > 0:
                 item["orderbook_test"] = {
                     "buy_volume": buy_volume,
