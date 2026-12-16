@@ -76,18 +76,6 @@ def signals():
 
             excluded = ["اختیار", "صندوق", "اوراق", "گواهی"]
 
-            if (
-                item.get("blDs")
-                and symbol
-                and not any(ch.isdigit() for ch in symbol)
-                and not any(word in description for word in excluded)
-            ):
-                return {
-                    "test": "orderbook",
-                    "insCode": item.get("insCode"),
-                    "symbol": symbol,
-                    "orders": item.get("blDs")
-                }
                 
             if not isinstance(item, dict):
                 continue
