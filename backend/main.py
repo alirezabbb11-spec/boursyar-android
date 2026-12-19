@@ -597,3 +597,69 @@ def test_fundai_companies_count():
 
     except Exception as e:
         return {"status": "error", "detail": str(e)}
+@app.get("/test-fundai-industry-count")
+def test_fundai_industry_count():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+        headers = {"Authorization": f"Bearer {api_key}"}
+        url = "https://fundai.ir/api/data/v1/companies/"
+
+        rows = []
+        cursor = None
+
+        while True:
+            params = {}
+            if cursor:
+                params["cursor"] = cursor
+
+            response = requests.get(
+                url,
+                headers=headers,
+                params=params,
+                timeout=30
+            )
+            response.raise_for_status()
+
+            result = response.json()
+            rows.extend(result.get("data", []))
+
+            cursor = result.get("next_cursor")
+            if not cursor:
+                break
+
+        industries = {}
+
+        for item in rows:
+            industry = item.get("industry") or {}
+            name = industry.get("name") or "نامشخص"
+
+            if name not in industries:
+                industries[name] = {
+                    "total": 0,
+                    "trading": 0,
+                    "halted": 0,
+                    "other": 0
+                }
+
+            industries[name]["total"] += 1
+
+            state = item.get("trading_state")
+
+            if state == "trading":
+                industries[name]["trading"] += 1
+            elif state == "halted":
+                industries[name]["halted"] += 1
+            else:
+                industries[name]["other"] += 1
+
+        return {
+            "status": "ok",
+            "total": len(rows),
+            "industries": industries
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
