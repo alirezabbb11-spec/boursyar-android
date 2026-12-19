@@ -508,3 +508,60 @@ def test_fundai_trading_state_next():
             "status": "error",
             "detail": str(e)
         }
+@app.get("/test-fundai-count")
+def test_fundai_count():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        headers = {
+            "Authorization": f"Bearer {api_key}"
+        }
+
+        url = "https://fundai.ir/api/data/v1/market/trading-state/"
+
+        first = requests.get(
+            url,
+            headers=headers,
+            timeout=20
+        )
+
+        if first.status_code != 200:
+            return {"status": "error", "detail": first.text}
+
+        first_data = first.json()["data"]
+        rows = first_data["data"]
+        cursor = first_data.get("next_cursor")
+
+        if cursor:
+            second = requests.get(
+                url,
+                headers=headers,
+                params={"cursor": cursor},
+                timeout=20
+            )
+
+            if second.status_code != 200:
+                return {"status": "error", "detail": second.text}
+
+            rows += second.json()["data"]["data"]
+
+        trading = sum(
+            1 for x in rows
+            if x.get("trading_state") == "trading"
+        )
+
+        halted = sum(
+            1 for x in rows
+            if x.get("trading_state") == "halted"
+        )
+
+        return {
+            "status": "ok",
+            "total": len(rows),
+            "trading": trading,
+            "halted": halted,
+            "other": len(rows) - trading - halted
+        }
+
+    except Exception as e:
+        return {"status": "error", "detail": str(e)}
