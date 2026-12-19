@@ -433,3 +433,27 @@ def test_fundai_companies():
             "status": "error",
             "detail": str(e)
         }
+@app.get("/test-fundai-technical")
+def test_fundai_technical():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/companies/foulad/technical/",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if response.status_code == 200 else "error",
+            "http_status": response.status_code,
+            "data": response.json()
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
