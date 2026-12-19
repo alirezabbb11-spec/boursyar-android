@@ -50,6 +50,21 @@ def test_google():
         return {
             "status": "error",
             "detail": str(e)
+@app.get("/test-tsetmc-main")
+def test_tsetmc_main():
+    try:
+        response = requests.get(
+            "https://www.tsetmc.com",
+            timeout=15
+        )
+        return {
+            "status": "ok",
+            "http_status": response.status_code
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
         }
 
 BASE_URL = "https://cdn.tsetmc.com/api"
