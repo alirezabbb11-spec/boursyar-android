@@ -721,7 +721,7 @@ def test_fundai_stock_universe():
             }
             for x in rows if x.get("symbol") == "اتکام"
         ]
-                insurance_check = []
+        insurance_check = []
 
         for x in rows:
             industry = x.get("industry") or {}
@@ -739,14 +739,15 @@ def test_fundai_stock_universe():
                     "fund_type": x.get("fund_type"),
                     "classified_as": "fund" if is_fund else "stock"
                 })
+ 
         return {
             "status": "ok",
             "total": len(rows),
             "active_stocks": len(stocks),
             "active_funds": len(funds),
             "excluded": len(excluded),
+            "etkam_check": etkam_check,
             "insurance_check": insurance_check,
-                        "etkam_check": etkam_check,
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
             ],
@@ -754,7 +755,6 @@ def test_fundai_stock_universe():
                 x.get("symbol") for x in funds[:10]
             ]
         }
-
     except Exception as e:
         return {
             "status": "error",
