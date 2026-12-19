@@ -35,7 +35,22 @@ def test_https():
             "status": "error",
             "detail": str(e)
         }
-
+@app.get("/test-google")
+def test_google():
+    try:
+        response = requests.get(
+            "https://www.google.com",
+            timeout=15
+        )
+        return {
+            "status": "ok",
+            "http_status": response.status_code
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
 
 BASE_URL = "https://cdn.tsetmc.com/api"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
