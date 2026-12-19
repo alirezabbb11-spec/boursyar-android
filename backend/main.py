@@ -745,6 +745,7 @@ def test_fundai_stock_universe():
             "active_stocks": len(stocks),
             "active_funds": len(funds),
             "excluded": len(excluded),
+            "insurance_check": insurance_check,
                         "etkam_check": etkam_check,
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
