@@ -457,3 +457,27 @@ def test_fundai_technical():
             "status": "error",
             "detail": str(e)
         }
+@app.get("/test-fundai-trading-state")
+def test_fundai_trading_state():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/market/trading-state/",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if response.status_code == 200 else "error",
+            "http_status": response.status_code,
+            "data": response.json()
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
