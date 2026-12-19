@@ -702,10 +702,10 @@ def test_fundai_stock_universe():
             industry_name = industry.get("name", "")
             state = item.get("trading_state")
 
-            is_fund = (
-                "صندوق" in industry_name
-                or item.get("fund_type") is not None
-            )
+is_fund = (
+    industry_name.strip().startswith("صندوق")
+    or bool(item.get("fund_type"))
+)
 
             if state != "trading":
                 excluded.append(item)
