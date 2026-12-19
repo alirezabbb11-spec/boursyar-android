@@ -35,6 +35,7 @@ def test_https():
             "status": "error",
             "detail": str(e)
         }
+
 @app.get("/test-google")
 def test_google():
     try:
@@ -50,6 +51,9 @@ def test_google():
         return {
             "status": "error",
             "detail": str(e)
+        }
+
+
 @app.get("/test-tsetmc-main")
 def test_tsetmc_main():
     try:
@@ -66,6 +70,7 @@ def test_tsetmc_main():
             "status": "error",
             "detail": str(e)
         }
+
 
 BASE_URL = "https://cdn.tsetmc.com/api"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
