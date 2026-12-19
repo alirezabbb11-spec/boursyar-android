@@ -330,7 +330,7 @@ def test_fundai_api():
             "detail": str(e)
         }
 @app.get("/test-fundai-company")
-def test_fundai_company():
+def test_fundai_company(symbol: str = "فولاد"):
     try:
         api_key = os.getenv("FUNDAI_API_KEY")
 
@@ -340,8 +340,8 @@ def test_fundai_company():
                 "Authorization": f"Bearer {api_key}"
             },
             params={
-                "symbol": "فولاد"
-            },
+    "symbol": symbol
+},
             timeout=20
         )
 
