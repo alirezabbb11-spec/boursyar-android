@@ -512,38 +512,29 @@ def test_fundai_trading_state_next():
 def test_fundai_count():
     try:
         api_key = os.getenv("FUNDAI_API_KEY")
-
-        headers = {
-            "Authorization": f"Bearer {api_key}"
-        }
-
+        headers = {"Authorization": f"Bearer {api_key}"}
         url = "https://fundai.ir/api/data/v1/market/trading-state/"
 
-        first = requests.get(
-            url,
-            headers=headers,
-            timeout=20
-        )
+        rows = []
 
-        if first.status_code != 200:
-            return {"status": "error", "detail": first.text}
+        response = requests.get(url, headers=headers, timeout=20)
+        response.raise_for_status()
 
-        first_data = first.json()["data"]
-        rows = first_data["data"]
-        cursor = first_data.get("next_cursor")
+        result = response.json()
+        rows.extend(result.get("data", []))
+
+        cursor = result.get("next_cursor")
 
         if cursor:
-            second = requests.get(
+            response2 = requests.get(
                 url,
                 headers=headers,
                 params={"cursor": cursor},
                 timeout=20
             )
-
-            if second.status_code != 200:
-                return {"status": "error", "detail": second.text}
-
-            rows += second.json()["data"]["data"]
+            response2.raise_for_status()
+            result2 = response2.json()
+            rows.extend(result2.get("data", []))
 
         trading = sum(
             1 for x in rows
@@ -562,21 +553,6 @@ def test_fundai_count():
             "halted": halted,
             "other": len(rows) - trading - halted
         }
-
-    except Exception as e:
-        return {"status": "error", "detail": str(e)}
-@app.get("/test-fundai-structure")
-def test_fundai_structure():
-    try:
-        api_key = os.getenv("FUNDAI_API_KEY")
-
-        response = requests.get(
-            "https://fundai.ir/api/data/v1/market/trading-state/",
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=20
-        )
-
-        return response.json()
 
     except Exception as e:
         return {"status": "error", "detail": str(e)}
