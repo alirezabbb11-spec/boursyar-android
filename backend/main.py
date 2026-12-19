@@ -1,4 +1,4 @@
-
+import os
 from datetime import datetime, timezone
 import math
 import socket
@@ -294,6 +294,36 @@ def test_fundai():
             "status": "ok",
             "http_status": response.status_code
         }
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
+@app.get("/test-fundai-api")
+def test_fundai_api():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        if not api_key:
+            return {
+                "status": "error",
+                "detail": "API key not found"
+            }
+
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/me/",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if response.status_code == 200 else "error",
+            "http_status": response.status_code,
+            "data": response.json()
+        }
+
     except Exception as e:
         return {
             "status": "error",
