@@ -75,7 +75,7 @@ def test_tsetmc_main():
 def test_http():
     try:
         response = requests.get(
-            "http://www.tsetmc.com",
+            "http://cdn.tsetmc.com",
             timeout=15,
             allow_redirects=False
         )
