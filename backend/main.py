@@ -71,7 +71,24 @@ def test_tsetmc_main():
             "detail": str(e)
         }
 
-
+@app.get("/test-http")
+def test_http():
+    try:
+        response = requests.get(
+            "http://www.tsetmc.com",
+            timeout=15,
+            allow_redirects=False
+        )
+        return {
+            "status": "ok",
+            "http_status": response.status_code,
+            "location": response.headers.get("Location")
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
 BASE_URL = "https://cdn.tsetmc.com/api"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
