@@ -721,6 +721,24 @@ def test_fundai_stock_universe():
             }
             for x in rows if x.get("symbol") == "اتکام"
         ]
+                insurance_check = []
+
+        for x in rows:
+            industry = x.get("industry") or {}
+            industry_name = industry.get("name", "")
+
+            if "بیمه" in industry_name:
+                is_fund = (
+                    industry_name.strip().startswith("صندوق")
+                    or bool(x.get("fund_type"))
+                )
+
+                insurance_check.append({
+                    "symbol": x.get("symbol"),
+                    "industry": industry_name,
+                    "fund_type": x.get("fund_type"),
+                    "classified_as": "fund" if is_fund else "stock"
+                })
         return {
             "status": "ok",
             "total": len(rows),
