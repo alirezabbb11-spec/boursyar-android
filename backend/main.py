@@ -283,3 +283,19 @@ def signals():
 
     except Exception as error:
         raise HTTPException(status_code=500, detail=str(error))
+@app.get("/test-fundai")
+def test_fundai():
+    try:
+        response = requests.get(
+            "https://fundai.ir",
+            timeout=15
+        )
+        return {
+            "status": "ok",
+            "http_status": response.status_code
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
