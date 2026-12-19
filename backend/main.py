@@ -565,3 +565,18 @@ def test_fundai_count():
 
     except Exception as e:
         return {"status": "error", "detail": str(e)}
+@app.get("/test-fundai-structure")
+def test_fundai_structure():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/market/trading-state/",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=20
+        )
+
+        return response.json()
+
+    except Exception as e:
+        return {"status": "error", "detail": str(e)}
