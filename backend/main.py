@@ -55,9 +55,6 @@ def test_google():
 BASE_URL = "https://cdn.tsetmc.com/api"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
-BASE_URL = "https://cdn.tsetmc.com/api"
-HEADERS = {"User-Agent": "Mozilla/5.0"}
-
 
 def number(value):
     try:
