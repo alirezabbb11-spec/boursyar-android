@@ -713,13 +713,21 @@ def test_fundai_stock_universe():
                 funds.append(item)
             else:
                 stocks.append(item)
-
+        etkam_check = [
+            {
+                "symbol": x.get("symbol"),
+                "industry": (x.get("industry") or {}).get("name"),
+                "fund_type": x.get("fund_type")
+            }
+            for x in rows if x.get("symbol") == "اتکام"
+        ]
         return {
             "status": "ok",
             "total": len(rows),
             "active_stocks": len(stocks),
             "active_funds": len(funds),
             "excluded": len(excluded),
+                        "etkam_check": etkam_check,
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
             ],
