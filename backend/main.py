@@ -663,3 +663,73 @@ def test_fundai_industry_count():
             "status": "error",
             "detail": str(e)
         }
+@app.get("/test-fundai-stock-universe")
+def test_fundai_stock_universe():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+        headers = {"Authorization": f"Bearer {api_key}"}
+        url = "https://fundai.ir/api/data/v1/companies/"
+
+        rows = []
+        cursor = None
+
+        while True:
+            params = {}
+            if cursor:
+                params["cursor"] = cursor
+
+            response = requests.get(
+                url,
+                headers=headers,
+                params=params,
+                timeout=30
+            )
+            response.raise_for_status()
+
+            result = response.json()
+            rows.extend(result.get("data", []))
+
+            cursor = result.get("next_cursor")
+            if not cursor:
+                break
+
+        funds = []
+        stocks = []
+        excluded = []
+
+        for item in rows:
+            industry = item.get("industry") or {}
+            industry_name = industry.get("name", "")
+            state = item.get("trading_state")
+
+            is_fund = (
+                "صندوق" in industry_name
+                or item.get("fund_type") is not None
+            )
+
+            if state != "trading":
+                excluded.append(item)
+            elif is_fund:
+                funds.append(item)
+            else:
+                stocks.append(item)
+
+        return {
+            "status": "ok",
+            "total": len(rows),
+            "active_stocks": len(stocks),
+            "active_funds": len(funds),
+            "excluded": len(excluded),
+            "stock_samples": [
+                x.get("symbol") for x in stocks[:10]
+            ],
+            "fund_samples": [
+                x.get("symbol") for x in funds[:10]
+            ]
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
