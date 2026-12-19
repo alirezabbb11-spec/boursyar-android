@@ -384,3 +384,27 @@ def test_fundai_price():
             "status": "error",
             "detail": str(e)
         }
+@app.get("/test-fundai-datasets")
+def test_fundai_datasets():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/datasets/",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if response.status_code == 200 else "error",
+            "http_status": response.status_code,
+            "data": response.json()
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
