@@ -356,3 +356,31 @@ def test_fundai_company():
             "status": "error",
             "detail": str(e)
         }
+@app.get("/test-fundai-price")
+def test_fundai_price():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/companies/foulad/prices/",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            params={
+                "limit": 1
+            },
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if response.status_code == 200 else "error",
+            "http_status": response.status_code,
+            "credits_charged": response.headers.get("X-Credits-Charged"),
+            "data": response.json()
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
