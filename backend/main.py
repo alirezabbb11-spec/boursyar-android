@@ -556,3 +556,44 @@ def test_fundai_count():
 
     except Exception as e:
         return {"status": "error", "detail": str(e)}
+@app.get("/test-fundai-companies-count")
+def test_fundai_companies_count():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+        headers = {"Authorization": f"Bearer {api_key}"}
+        url = "https://fundai.ir/api/data/v1/companies/"
+
+        rows = []
+        cursor = None
+        pages = 0
+
+        while True:
+            params = {"limit": 1000}
+            if cursor:
+                params["cursor"] = cursor
+
+            response = requests.get(
+                url,
+                headers=headers,
+                params=params,
+                timeout=30
+            )
+            response.raise_for_status()
+
+            result = response.json()
+            rows.extend(result.get("data", []))
+            pages += 1
+
+            cursor = result.get("next_cursor")
+            if not cursor:
+                break
+
+        return {
+            "status": "ok",
+            "total_companies": len(rows),
+            "pages": pages,
+            "sample": rows[:5]
+        }
+
+    except Exception as e:
+        return {"status": "error", "detail": str(e)}
