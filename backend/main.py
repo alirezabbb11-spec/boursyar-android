@@ -1365,3 +1365,30 @@ def test_scanner():
         "results": results,
         "errors": errors
     }
+@app.get("/test-supabase")
+def test_supabase():
+    try:
+        supabase_url = os.getenv("SUPABASE_URL")
+        secret_key = os.getenv("SUPABASE_SECRET_KEY")
+
+        response = requests.get(
+            f"{supabase_url}/rest/v1/signals",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}"
+            },
+            params={"select": "id", "limit": 1},
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if response.status_code == 200 else "error",
+            "http_status": response.status_code,
+            "detail": response.text
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
