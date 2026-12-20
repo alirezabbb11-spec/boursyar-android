@@ -1032,3 +1032,26 @@ def calculate_money_flow_score(price):
         "money_flow_score": score,
         "money_flow_reasons": reasons
     }
+def calculate_total_score(price, technical):
+
+    technical_result = calculate_technical_score(
+        price,
+        technical
+    )
+
+    money_result = calculate_money_flow_score(price)
+
+    total_score = (
+        technical_result["technical_score"]
+        + money_result["money_flow_score"]
+    )
+
+    return {
+        "total_score": total_score,
+        "technical_score": technical_result["technical_score"],
+        "money_flow_score": money_result["money_flow_score"],
+        "reasons": (
+            technical_result["technical_reasons"]
+            + money_result["money_flow_reasons"]
+        )
+    }
