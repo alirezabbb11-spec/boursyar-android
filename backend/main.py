@@ -810,17 +810,26 @@ def test_fundai_stock_universe():
             industry_name = (x.get("industry") or {}).get("name") or ""
             fund_type = x.get("fund_type") or ""
 
-            if (
-                ("سهامی" in industry_name and "در سهام" not in fund_type)
-                or ("درآمد ثابت" in industry_name and "درآمد ثابت" not in fund_type)
-                or ("جسورانه" in industry_name and "جسورانه" not in fund_type)
-                or ("سهامی" in fund_name and "در سهام" not in fund_type)
-            ):
+            if not fund_type:
+                continue
+
+            mismatch = False
+
+            if "سهامی بخشی" in industry_name and "بخشی" not in fund_type:
+                mismatch = True
+            elif "صندوق های سهامی" in industry_name and "در سهام" not in fund_type:
+                mismatch = True
+            elif "درآمد ثابت" in industry_name and "درآمد ثابت" not in fund_type:
+                mismatch = True
+            elif industry_name.strip() == "صندوق های جسورانه" and "جسورانه" not in fund_type:
+                mismatch = True
+
+            if mismatch:
                 fund_type_source_check.append({
                     "symbol": x.get("symbol"),
                     "name": fund_name,
                     "industry": industry_name,
-                    "fund_type": fund_type or None
+                    "fund_type": fund_type
                 })
         unknown_funds = [
             {
