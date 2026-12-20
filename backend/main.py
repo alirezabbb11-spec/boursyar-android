@@ -1392,3 +1392,41 @@ def test_supabase():
             "status": "error",
             "detail": str(e)
         }
+def save_signal_to_supabase(signal):
+
+    supabase_url = os.getenv("SUPABASE_URL")
+    secret_key = os.getenv("SUPABASE_SECRET_KEY")
+
+    if not supabase_url or not secret_key:
+        return {
+            "status": "error",
+            "detail": "Supabase settings are missing"
+        }
+
+    try:
+        response = requests.post(
+            f"{supabase_url}/rest/v1/signals",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=ignore-duplicates,return=representation"
+            },
+            json=signal,
+            params={
+                "on_conflict": "symbol,signal_date,signal_type"
+            },
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if response.status_code in (200, 201) else "error",
+            "http_status": response.status_code,
+            "detail": response.text
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
