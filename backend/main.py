@@ -739,7 +739,15 @@ def test_fundai_stock_universe():
                     "fund_type": x.get("fund_type"),
                     "classified_as": "fund" if is_fund else "stock"
                 })
- 
+                
+
+        fund_type_counts = {}
+
+        for x in funds:
+            fund_type = x.get("fund_type") or "نامشخص"
+            fund_type_counts[fund_type] = (
+                fund_type_counts.get(fund_type, 0) + 1
+            )
         return {
             "status": "ok",
             "total": len(rows),
@@ -748,6 +756,7 @@ def test_fundai_stock_universe():
             "excluded": len(excluded),
             "etkam_check": etkam_check,
             "insurance_check": insurance_check,
+            "fund_type_counts": fund_type_counts,
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
             ],
