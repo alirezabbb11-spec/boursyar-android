@@ -1230,7 +1230,7 @@ def analyze_stock(symbol, slug):
         fetch_technical
     )
 
-    price_data = price_result.get("data") or []
+    price_data = price_result.get("data", {}).get("data") or []
     technical_data = technical_result.get("data") or []
 
     if not price_data or not technical_data:
