@@ -367,7 +367,8 @@ def test_fundai_price():
                 "Authorization": f"Bearer {api_key}"
             },
             params={
-                "limit": 30
+                "limit": 30,
+                "adjusted": "true"
             },
             timeout=20
         )
