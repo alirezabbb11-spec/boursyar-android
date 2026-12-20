@@ -811,6 +811,7 @@ def test_fundai_stock_universe():
             industry_counts[industry_name] = (
                 industry_counts.get(industry_name, 0) + 1
             )
+        industry_total = sum(industry_counts.values()) 
         return {
             "status": "ok",
             "total": len(rows),
