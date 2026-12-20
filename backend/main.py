@@ -1153,3 +1153,35 @@ def get_cached_data(cache_key, fetch_function, ttl=900):
     }
 
     return data, False
+
+@app.get("/test-scanner-list")
+def test_scanner_list():
+
+    stocks = [
+        "فولاد",
+        "فملی",
+        "شپنا",
+        "شبندر",
+        "شتران",
+        "خودرو",
+        "خساپا",
+        "وبملت",
+        "وتجارت",
+        "وبصادر",
+        "فارس",
+        "کگل",
+        "کچاد",
+        "ذوب",
+        "رمپنا",
+        "پارسان",
+        "نوری",
+        "تاپیکو",
+        "شپدیس",
+        "وغدیر"
+    ]
+
+    return {
+        "status": "ok",
+        "scanner_symbols": stocks,
+        "total_symbols": len(stocks)
+    }
