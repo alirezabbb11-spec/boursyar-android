@@ -823,6 +823,7 @@ def test_fundai_stock_universe():
             "classified_funds": classified_funds,
             "unknown_funds": unknown_funds,
             "industry_counts": industry_counts,
+            "industry_total": industry_total,
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
             ],
