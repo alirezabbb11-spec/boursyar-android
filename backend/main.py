@@ -1,5 +1,8 @@
 import os
 import time
+import time
+
+fundai_cache = {}
 from datetime import datetime, timezone
 import math
 import socket
