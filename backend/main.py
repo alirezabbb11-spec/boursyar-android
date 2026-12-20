@@ -1012,3 +1012,23 @@ def calculate_technical_score(price, technical):
         "technical_score": score,
         "technical_reasons": reasons
     }
+def calculate_money_flow_score(price):
+
+    score = 0
+    reasons = []
+
+    net_flow = price.get("individual_net_flow_rial") or 0
+    buyer_power = price.get("individual_buyer_power") or 0
+
+    if net_flow > 0:
+        score += 3
+        reasons.append("ورود پول حقیقی")
+
+    if buyer_power > 1:
+        score += 2
+        reasons.append("قدرت خریدار حقیقی بیشتر از فروشنده")
+
+    return {
+        "money_flow_score": score,
+        "money_flow_reasons": reasons
+    }
