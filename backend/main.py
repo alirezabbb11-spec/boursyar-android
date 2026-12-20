@@ -973,3 +973,42 @@ def test_fundai_money_flow():
             "status": "error",
             "detail": str(e)
         }
+def calculate_technical_score(price, technical):
+
+    score = 0
+    reasons = []
+
+    close = price.get("close_rial") or 0
+
+    rsi = technical.get("rsi_14") or 0
+    macd_hist = technical.get("macd_histogram_rial") or 0
+    sma20 = technical.get("sma_20_rial") or 0
+    ema20 = technical.get("ema_20_rial") or 0
+    adx = technical.get("adx_14") or 0
+    plus_di = technical.get("plus_di_14") or 0
+    minus_di = technical.get("minus_di_14") or 0
+
+    if close > sma20 > 0:
+        score += 2
+        reasons.append("قیمت بالاتر از SMA20")
+
+    if close > ema20 > 0:
+        score += 2
+        reasons.append("قیمت بالاتر از EMA20")
+
+    if 50 < rsi < 70:
+        score += 2
+        reasons.append("قدرت مناسب RSI")
+
+    if macd_hist > 0:
+        score += 2
+        reasons.append("هیستوگرام MACD مثبت")
+
+    if adx > 25 and plus_di > minus_di:
+        score += 2
+        reasons.append("روند صعودی قدرتمند")
+
+    return {
+        "technical_score": score,
+        "technical_reasons": reasons
+    }
