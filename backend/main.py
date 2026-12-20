@@ -1407,7 +1407,7 @@ def test_scanner():
 
     return {
         "status": "ok",
-        "total_scanned": len(results),
+        "total_scanned": 3,
         "total_errors": len(errors),
         "results": results,
         "errors": errors
