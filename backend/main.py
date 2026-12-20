@@ -1430,3 +1430,56 @@ def save_signal_to_supabase(signal):
             "status": "error",
             "detail": str(e)
         }
+@app.get("/test-supabase-write")
+def test_supabase_write():
+
+    test_signal = {
+        "symbol": "TEST",
+        "signal_type": "test",
+        "signal_date": "2099-01-01",
+        "entry_price": 1,
+        "score": 0,
+        "reason": ["آزمایش اتصال"],
+        "status": "test"
+    }
+
+    result = save_signal_to_supabase(test_signal)
+
+    if result["status"] != "ok":
+        return {
+            "status": "error",
+            "step": "insert",
+            "detail": result
+        }
+
+    supabase_url = os.getenv("SUPABASE_URL")
+    secret_key = os.getenv("SUPABASE_SECRET_KEY")
+
+    try:
+        delete_response = requests.delete(
+            f"{supabase_url}/rest/v1/signals",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}"
+            },
+            params={
+                "symbol": "eq.TEST",
+                "signal_date": "eq.2099-01-01",
+                "signal_type": "eq.test"
+            },
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if delete_response.status_code in (200, 204) else "error",
+            "insert": result["status"],
+            "delete_http_status": delete_response.status_code,
+            "detail": delete_response.text
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "step": "delete",
+            "detail": str(e)
+        }
