@@ -1,4 +1,5 @@
 import os
+import time
 from datetime import datetime, timezone
 import math
 import socket
@@ -1114,3 +1115,23 @@ def test_score_foulad():
             "status": "error",
             "detail": str(e)
         }
+fundai_cache = {}
+
+
+def get_cached_data(cache_key, fetch_function, ttl=900):
+
+    now = time.time()
+
+    cached = fundai_cache.get(cache_key)
+
+    if cached and now - cached["time"] < ttl:
+        return cached["data"], True
+
+    data = fetch_function()
+
+    fundai_cache[cache_key] = {
+        "time": now,
+        "data": data
+    }
+
+    return data, False
