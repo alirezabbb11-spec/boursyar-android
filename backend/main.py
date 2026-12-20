@@ -1055,3 +1055,62 @@ def calculate_total_score(price, technical):
             + money_result["money_flow_reasons"]
         )
     }
+@app.get("/test-score-foulad")
+def test_score_foulad():
+
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        headers = {
+            "Authorization": f"Bearer {api_key}"
+        }
+
+        price_response = requests.get(
+            "https://fundai.ir/api/data/v1/companies/foulad/prices/",
+            headers=headers,
+            params={
+                "limit": 1,
+                "adjusted": "true"
+            },
+            timeout=20
+        )
+
+        technical_response = requests.get(
+            "https://fundai.ir/api/data/v1/companies/foulad/technical/",
+            headers=headers,
+            timeout=20
+        )
+
+        if price_response.status_code != 200:
+            return {"status": "error", "step": "price"}
+
+        if technical_response.status_code != 200:
+            return {"status": "error", "step": "technical"}
+
+        price_data = price_response.json().get("data") or []
+        technical_data = technical_response.json().get("data") or []
+
+        if not price_data or not technical_data:
+            return {"status": "error", "detail": "داده خالی است"}
+
+        price = price_data[0]
+        technical = technical_data[0]
+
+        result = calculate_total_score(price, technical)
+
+        return {
+            "status": "ok",
+            "symbol": "فولاد",
+            "date": price.get("date_jalali"),
+            "adjusted": price_response.json().get("meta", {}).get("adjusted"),
+            "total_score": result["total_score"],
+            "technical_score": result["technical_score"],
+            "money_flow_score": result["money_flow_score"],
+            "reasons": result["reasons"]
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
