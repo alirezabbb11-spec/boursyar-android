@@ -1378,7 +1378,7 @@ def test_scanner():
     results = []
     errors = []
 
-    for stock in SCANNER_STOCKS:
+    for stock in SCANNER_STOCKS[:3]:
 
         try:
             result = analyze_stock(
