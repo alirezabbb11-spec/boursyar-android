@@ -1193,7 +1193,7 @@ def analyze_stock(symbol, slug):
     headers = {
         "Authorization": f"Bearer {api_key}"
     }
-    
+
     def fetch_price():
         response = requests.get(
             f"https://fundai.ir/api/data/v1/companies/{slug}/prices/",
@@ -1205,7 +1205,11 @@ def analyze_stock(symbol, slug):
             timeout=20
         )
         response.raise_for_status()
-        return response.json()
+        credits = response.headers.get("X-Credits-Charged", "0")
+        return {
+            "data": response.json(),
+            "credits_charged": credits
+        }
 
     def fetch_technical():
         response = requests.get(
@@ -1246,6 +1250,7 @@ def analyze_stock(symbol, slug):
         "money_flow_score": result["money_flow_score"],
         "price_cached": price_cached,
         "technical_cached": technical_cached,
+        "price_credits_charged": price_result.get("credits_charged", "0"),
         "reasons": result["reasons"]
     }
 
