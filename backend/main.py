@@ -768,6 +768,32 @@ def test_fundai_stock_universe():
             )
 
 
+        classified_funds = []
+
+        for x in funds:
+            fund_type = x.get("fund_type")
+
+            if not fund_type:
+                industry_name = (x.get("industry") or {}).get("name", "")
+                fund_name = x.get("name") or ""
+
+                if "بخشی" in industry_name or "بخشی" in fund_name:
+                    fund_type = "در سهام-بخشی"
+                elif "درآمد ثابت" in industry_name or "درآمد ثابت" in fund_name:
+                    fund_type = "در اوراق بهادار با درآمد ثابت"
+                elif "جسورانه" in industry_name or "جسورانه" in fund_name:
+                    fund_type = "جسورانه"
+                elif "سهامی" in industry_name or "سهام" in fund_name:
+                    fund_type = "در سهام"
+                else:
+                    fund_type = "نامشخص"
+
+            classified_funds.append({
+                "symbol": x.get("symbol"),
+                "name": x.get("name"),
+                "fund_type": fund_type
+            })
+
         unknown_funds = [
             {
                 "symbol": x.get("symbol"),
@@ -788,6 +814,7 @@ def test_fundai_stock_universe():
             "etkam_check": etkam_check,
             "insurance_check": insurance_check,
             "fund_type_counts": fund_type_counts,
+            "classified_funds": classified_funds,
             "unknown_funds": unknown_funds,
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
