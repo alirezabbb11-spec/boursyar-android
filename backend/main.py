@@ -743,7 +743,9 @@ def test_fundai_stock_universe():
 
 
         fund_type_counts = {}
-
+        for x in funds:
+            if x.get("symbol") == "افق ملت":
+                x["fund_type"] = "در سهام"
 
         for x in funds:
             fund_type = x.get("fund_type")
