@@ -1372,3 +1372,43 @@ SCANNER_STOCKS = [
     {"symbol": "شپدیس", "slug": "shapdis"},
     {"symbol": "وغدیر", "slug": "vghadir"}
 ]
+@app.get("/test-scanner")
+def test_scanner():
+
+    results = []
+    errors = []
+
+    for stock in SCANNER_STOCKS:
+
+        try:
+            result = analyze_stock(
+                stock["symbol"],
+                stock["slug"]
+            )
+
+            if result:
+                results.append(result)
+            else:
+                errors.append({
+                    "symbol": stock["symbol"],
+                    "detail": "داده خالی است"
+                })
+
+        except Exception as e:
+            errors.append({
+                "symbol": stock["symbol"],
+                "detail": str(e)
+            })
+
+    results.sort(
+        key=lambda x: x["total_score"],
+        reverse=True
+    )
+
+    return {
+        "status": "ok",
+        "total_scanned": len(results),
+        "total_errors": len(errors),
+        "results": results,
+        "errors": errors
+    }
