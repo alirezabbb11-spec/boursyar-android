@@ -1066,48 +1066,41 @@ def test_score_foulad():
             "Authorization": f"Bearer {api_key}"
         }
 
-        price_response = requests.get(
-            "https://fundai.ir/api/data/v1/companies/foulad/prices/",
-            headers=headers,
-            params={
-                "limit": 1,
-                "adjusted": "true"
-            },
-            timeout=20
+        def fetch_price():
+            response = requests.get(
+                "https://fundai.ir/api/data/v1/companies/foulad/prices/",
+                headers=headers,
+                params={
+                    "limit": 1,
+                    "adjusted": "true"
+                },
+                timeout=20
+            )
+
+            response.raise_for_status()
+
+            return response.json()
+
+        price_result, price_cached = get_cached_data(
+            "foulad_price_adjusted",
+            fetch_price
         )
 
-        technical_response = requests.get(
-            "https://fundai.ir/api/data/v1/companies/foulad/technical/",
-            headers=headers,
-            timeout=20
-        )
+        price_data = price_result.get("data") or []
 
-        if price_response.status_code != 200:
-            return {"status": "error", "step": "price"}
-
-        if technical_response.status_code != 200:
-            return {"status": "error", "step": "technical"}
-
-        price_data = price_response.json().get("data") or []
-        technical_data = technical_response.json().get("data") or []
-
-        if not price_data or not technical_data:
-            return {"status": "error", "detail": "داده خالی است"}
-
-        price = price_data[0]
-        technical = technical_data[0]
-
-        result = calculate_total_score(price, technical)
+        if not price_data:
+            return {
+                "status": "error",
+                "detail": "داده قیمت خالی است"
+            }
 
         return {
             "status": "ok",
             "symbol": "فولاد",
-            "date": price.get("date_jalali"),
-            "adjusted": price_response.json().get("meta", {}).get("adjusted"),
-            "total_score": result["total_score"],
-            "technical_score": result["technical_score"],
-            "money_flow_score": result["money_flow_score"],
-            "reasons": result["reasons"]
+            "date": price_data[0].get("date_jalali"),
+            "adjusted": price_result.get("meta", {}).get("adjusted"),
+            "price_cached": price_cached,
+            "message": "داده قیمت با موفقیت دریافت شد"
         }
 
     except Exception as e:
@@ -1115,7 +1108,6 @@ def test_score_foulad():
             "status": "error",
             "detail": str(e)
         }
-fundai_cache = {}
 
 
 def get_cached_data(cache_key, fetch_function, ttl=900):
