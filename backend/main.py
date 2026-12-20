@@ -819,6 +819,15 @@ def test_fundai_stock_universe():
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
             ],
+            "stock_details_samples": [
+    {
+        "symbol": x.get("symbol"),
+        "name": x.get("name"),
+        "industry": (x.get("industry") or {}).get("name"),
+        "trading_state": x.get("trading_state")
+    }
+    for x in stocks[:10]
+],
             "fund_samples": [
                 x.get("symbol") for x in funds[:10]
             ]
