@@ -1193,7 +1193,7 @@ def analyze_stock(symbol, slug):
     headers = {
         "Authorization": f"Bearer {api_key}"
     }
-
+    
     def fetch_price():
         response = requests.get(
             f"https://fundai.ir/api/data/v1/companies/{slug}/prices/",
@@ -1303,3 +1303,50 @@ def analyze_stock(symbol, slug):
         "technical_cached": technical_cached,
         "reasons": result["reasons"]
     }
+@app.get("/test-scanner-slugs")
+def test_scanner_slugs():
+
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/companies/",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            timeout=20
+        )
+
+        response.raise_for_status()
+
+        data = response.json().get("data") or []
+
+        symbols = {
+            "فولاد", "فملی", "شپنا", "شبندر", "شتران",
+            "خودرو", "خساپا", "وبملت", "وتجارت", "وبصادر",
+            "فارس", "کگل", "کچاد", "ذوب", "رمپنا",
+            "پارسان", "نوری", "تاپیکو", "شپدیس", "وغدیر"
+        }
+
+        results = []
+
+        for item in data:
+            if item.get("symbol") in symbols:
+                results.append({
+                    "symbol": item.get("symbol"),
+                    "slug": item.get("slug"),
+                    "trading_state": item.get("trading_state"),
+                    "fund_type": item.get("fund_type")
+                })
+
+        return {
+            "status": "ok",
+            "total_found": len(results),
+            "stocks": results
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
