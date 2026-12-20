@@ -804,7 +804,13 @@ def test_fundai_stock_universe():
             for x in funds
             if not x.get("fund_type")
         ]
+        industry_counts = {}
 
+        for x in stocks:
+            industry_name = (x.get("industry") or {}).get("name") or "نامشخص"
+            industry_counts[industry_name] = (
+                industry_counts.get(industry_name, 0) + 1
+            )
         return {
             "status": "ok",
             "total": len(rows),
@@ -816,6 +822,7 @@ def test_fundai_stock_universe():
             "fund_type_counts": fund_type_counts,
             "classified_funds": classified_funds,
             "unknown_funds": unknown_funds,
+            "industry_counts": industry_counts,
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
             ],
