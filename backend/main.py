@@ -795,6 +795,14 @@ def test_fundai_stock_universe():
                 "name": x.get("name"),
                 "fund_type": fund_type
             })
+        missing_fund_type = []
+
+        for x in funds:
+            if not x.get("fund_type"):
+                missing_fund_type.append({
+                    "symbol": x.get("symbol"),
+                    "name": x.get("name")
+                })
         fund_type_source_check = []
 
         for x in funds:
@@ -842,6 +850,8 @@ def test_fundai_stock_universe():
             "insurance_check": insurance_check,
             "fund_type_counts": fund_type_counts,
             "classified_funds": classified_funds,
+            "missing_fund_type": missing_fund_type,
+            "missing_fund_type_count": len(missing_fund_type),
             "fund_type_source_check": fund_type_source_check,
             "unknown_funds": unknown_funds,
             "industry_counts": industry_counts,
