@@ -797,13 +797,22 @@ def test_fundai_stock_universe():
             })
         fund_type_source_check = []
 
-        for x in rows:
-            if x.get("symbol") in ["افق ملت", "دارا"]:
+        for x in funds:
+            fund_name = x.get("name") or ""
+            industry_name = (x.get("industry") or {}).get("name") or ""
+            fund_type = x.get("fund_type") or ""
+
+            if (
+                ("سهامی" in industry_name and "در سهام" not in fund_type)
+                or ("درآمد ثابت" in industry_name and "درآمد ثابت" not in fund_type)
+                or ("جسورانه" in industry_name and "جسورانه" not in fund_type)
+                or ("سهامی" in fund_name and "در سهام" not in fund_type)
+            ):
                 fund_type_source_check.append({
                     "symbol": x.get("symbol"),
-                    "name": x.get("name"),
-                    "industry": (x.get("industry") or {}).get("name"),
-                    "fund_type": x.get("fund_type")
+                    "name": fund_name,
+                    "industry": industry_name,
+                    "fund_type": fund_type or None
                 })
         unknown_funds = [
             {
