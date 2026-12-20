@@ -793,7 +793,16 @@ def test_fundai_stock_universe():
                 "name": x.get("name"),
                 "fund_type": fund_type
             })
+        fund_type_source_check = []
 
+        for x in rows:
+            if x.get("symbol") in ["افق ملت", "دارا"]:
+                fund_type_source_check.append({
+                    "symbol": x.get("symbol"),
+                    "name": x.get("name"),
+                    "industry": (x.get("industry") or {}).get("name"),
+                    "fund_type": x.get("fund_type")
+                })
         unknown_funds = [
             {
                 "symbol": x.get("symbol"),
@@ -822,6 +831,7 @@ def test_fundai_stock_universe():
             "insurance_check": insurance_check,
             "fund_type_counts": fund_type_counts,
             "classified_funds": classified_funds,
+                        "fund_type_source_check": fund_type_source_check,
             "unknown_funds": unknown_funds,
             "industry_counts": industry_counts,
             "industry_total": industry_total,
