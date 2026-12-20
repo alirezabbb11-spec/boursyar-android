@@ -1250,59 +1250,7 @@ def analyze_stock(symbol, slug):
     }
 
 
-    def fetch_price():
-        response = requests.get(
-            f"https://fundai.ir/api/data/v1/companies/{symbol}/prices/",
-            headers=headers,
-            params={
-                "limit": 1,
-                "adjusted": "true"
-            },
-            timeout=20
-        )
-        response.raise_for_status()
-        return response.json()
 
-    def fetch_technical():
-        response = requests.get(
-            f"https://fundai.ir/api/data/v1/companies/{symbol}/technical/",
-            headers=headers,
-            timeout=20
-        )
-        response.raise_for_status()
-        return response.json()
-
-    price_result, price_cached = get_cached_data(
-        f"{symbol}_price_adjusted",
-        fetch_price
-    )
-
-    technical_result, technical_cached = get_cached_data(
-        f"{symbol}_technical_adjusted",
-        fetch_technical
-    )
-
-    price_data = price_result.get("data") or []
-    technical_data = technical_result.get("data") or []
-
-    if not price_data or not technical_data:
-        return None
-
-    price = price_data[0]
-    technical = technical_data[0]
-
-    result = calculate_total_score(price, technical)
-
-    return {
-        "symbol": symbol,
-        "date": price.get("date_jalali"),
-        "total_score": result["total_score"],
-        "technical_score": result["technical_score"],
-        "money_flow_score": result["money_flow_score"],
-        "price_cached": price_cached,
-        "technical_cached": technical_cached,
-        "reasons": result["reasons"]
-    }
 @app.get("/test-scanner-slugs")
 def test_scanner_slugs():
 
