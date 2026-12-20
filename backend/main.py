@@ -891,6 +891,12 @@ def test_fundai_stock_universe():
             "status": "error",
             "detail": str(e)
         }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
 @app.get("/test-fundai-money-flow")
 def test_fundai_money_flow():
     try:
@@ -907,11 +913,58 @@ def test_fundai_money_flow():
             timeout=20
         )
 
+        result = response.json()
+
+        if response.status_code != 200:
+            return {
+                "status": "error",
+                "http_status": response.status_code,
+                "data": result
+            }
+
+        rows = result.get("data") or []
+
+        if not rows:
+            return {
+                "status": "error",
+                "detail": "داده جریان پول خالی است"
+            }
+
+        latest = rows[0]
+
+        net_flow = latest.get("individual_net_flow_rial") or 0
+        buyer_power = latest.get("individual_buyer_power") or 0
+        advancers = latest.get("advancers") or 0
+        decliners = latest.get("decliners") or 0
+
+        positive_score = 0
+
+        if net_flow > 0:
+            positive_score += 1
+
+        if buyer_power > 1:
+            positive_score += 1
+
+        if advancers > decliners:
+            positive_score += 1
+
+        if positive_score == 3:
+            market_status = "مثبت"
+        elif positive_score == 0:
+            market_status = "منفی"
+        else:
+            market_status = "متعادل"
+
         return {
-            "status": "ok" if response.status_code == 200 else "error",
-            "http_status": response.status_code,
-            "credits_charged": response.headers.get("X-Credits-Charged"),
-            "data": response.json()
+            "status": "ok",
+            "market_status": market_status,
+            "positive_score": positive_score,
+            "latest_date": latest.get("date_jalali"),
+            "individual_net_flow_toman": net_flow / 10,
+            "individual_buyer_power": buyer_power,
+            "advancers": advancers,
+            "decliners": decliners,
+            "credits_charged": response.headers.get("X-Credits-Charged")
         }
 
     except Exception as e:
