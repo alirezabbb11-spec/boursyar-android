@@ -891,3 +891,31 @@ def test_fundai_stock_universe():
             "status": "error",
             "detail": str(e)
         }
+@app.get("/test-fundai-money-flow")
+def test_fundai_money_flow():
+    try:
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/market/money-flow/",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            params={
+                "limit": 10
+            },
+            timeout=20
+        )
+
+        return {
+            "status": "ok" if response.status_code == 200 else "error",
+            "http_status": response.status_code,
+            "credits_charged": response.headers.get("X-Credits-Charged"),
+            "data": response.json()
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "detail": str(e)
+        }
