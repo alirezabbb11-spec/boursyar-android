@@ -1350,3 +1350,25 @@ def test_scanner_slugs():
             "status": "error",
             "detail": str(e)
         }
+SCANNER_STOCKS = [
+    {"symbol": "فولاد", "slug": "foulad"},
+    {"symbol": "فملی", "slug": "femely"},
+    {"symbol": "شپنا", "slug": "shapna"},
+    {"symbol": "شبندر", "slug": "shebander"},
+    {"symbol": "شتران", "slug": "shetran"},
+    {"symbol": "خودرو", "slug": "khodro"},
+    {"symbol": "خساپا", "slug": "khsapa"},
+    {"symbol": "وبملت", "slug": "vbemellat"},
+    {"symbol": "وتجارت", "slug": "vtejarat"},
+    {"symbol": "وبصادر", "slug": "vbesader"},
+    {"symbol": "فارس", "slug": "fars"},
+    {"symbol": "کگل", "slug": "kegol"},
+    {"symbol": "کچاد", "slug": "kechad"},
+    {"symbol": "ذوب", "slug": "zob"},
+    {"symbol": "رمپنا", "slug": "mapna"},
+    {"symbol": "پارسان", "slug": "parsan"},
+    {"symbol": "نوری", "slug": "nouri"},
+    {"symbol": "تاپیکو", "slug": "tapiko"},
+    {"symbol": "شپدیس", "slug": "shapdis"},
+    {"symbol": "وغدیر", "slug": "vghadir"}
+]
