@@ -819,12 +819,17 @@ def test_fundai_stock_universe():
             "stock_samples": [
                 x.get("symbol") for x in stocks[:10]
             ],
-            "stock_details_samples": [
+"stock_details_samples": [
     {
         "symbol": x.get("symbol"),
         "name": x.get("name"),
         "industry": (x.get("industry") or {}).get("name"),
-        "trading_state": x.get("trading_state")
+        "trading_state": x.get("trading_state"),
+        "slug": x.get("slug"),
+        "board": x.get("board"),
+        "board_code": x.get("board_code"),
+        "state": x.get("state"),
+        "state_code": x.get("state_code")
     }
     for x in stocks[:10]
 ],
