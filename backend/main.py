@@ -1059,6 +1059,7 @@ def calculate_total_score(price, technical):
             + money_result["money_flow_reasons"]
         )
     }
+
 @app.get("/test-score-foulad")
 def test_score_foulad():
 
@@ -1079,9 +1080,16 @@ def test_score_foulad():
                 },
                 timeout=20
             )
-
             response.raise_for_status()
+            return response.json()
 
+        def fetch_technical():
+            response = requests.get(
+                "https://fundai.ir/api/data/v1/companies/foulad/technical/",
+                headers=headers,
+                timeout=20
+            )
+            response.raise_for_status()
             return response.json()
 
         price_result, price_cached = get_cached_data(
@@ -1089,21 +1097,36 @@ def test_score_foulad():
             fetch_price
         )
 
-        price_data = price_result.get("data") or []
+        technical_result, technical_cached = get_cached_data(
+            "foulad_technical_adjusted",
+            fetch_technical
+        )
 
-        if not price_data:
+        price_data = price_result.get("data") or []
+        technical_data = technical_result.get("data") or []
+
+        if not price_data or not technical_data:
             return {
                 "status": "error",
-                "detail": "داده قیمت خالی است"
+                "detail": "داده قیمت یا تکنیکال خالی است"
             }
+
+        price = price_data[0]
+        technical = technical_data[0]
+
+        result = calculate_total_score(price, technical)
 
         return {
             "status": "ok",
             "symbol": "فولاد",
-            "date": price_data[0].get("date_jalali"),
+            "date": price.get("date_jalali"),
             "adjusted": price_result.get("meta", {}).get("adjusted"),
             "price_cached": price_cached,
-            "message": "داده قیمت با موفقیت دریافت شد"
+            "technical_cached": technical_cached,
+            "total_score": result["total_score"],
+            "technical_score": result["technical_score"],
+            "money_flow_score": result["money_flow_score"],
+            "reasons": result["reasons"]
         }
 
     except Exception as e:
