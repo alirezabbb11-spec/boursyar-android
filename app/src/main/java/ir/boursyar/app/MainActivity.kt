@@ -102,10 +102,32 @@ class MainActivity : Activity() {
 
                         val r = rows.getJSONObject(i)
 
-                        addCard(
-                            "${r.optString("symbol")} - ${r.optString("action")}",
-                            "امتیاز: ${r.optInt("score")}/100\n" +
-                            r.optString("reason")
+val signalType = when (r.optString("signal_type")) {
+    "buy" -> "خرید"
+    "sell" -> "فروش"
+    else -> "نامشخص"
+}
+
+val reasons = r.optJSONArray("reason") ?: JSONArray()
+
+val reasonText = (0 until reasons.length()).joinToString("\n") {
+    "• ${reasons.optString(it)}"
+}
+
+val signalStatus = when (r.optString("status")) {
+    "pending" -> "در انتظار ارزیابی"
+    "completed" -> "ارزیابی تکمیل شده"
+    else -> r.optString("status")
+}
+
+addCard(
+    "${r.optString("symbol")} - $signalType",
+    "تاریخ: ${r.optString("signal_date")}\n" +
+    "قیمت ورود: ${r.optLong("entry_price")} ریال\n" +
+    "امتیاز: ${r.optInt("score")}/15\n" +
+    "وضعیت: $signalStatus\n\n" +
+    reasonText
+)
                         )
                     }
                 }
