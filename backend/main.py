@@ -1679,3 +1679,45 @@ def evaluate_signals(token: str):
             "status": "error",
             "detail": str(e)
         }
+@app.get("/signals")
+def get_signals():
+
+    supabase_url = os.getenv("SUPABASE_URL", "").strip()
+    supabase_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+
+    if not supabase_url or not supabase_key:
+        raise HTTPException(
+            status_code=500,
+            detail="تنظیمات Supabase ناقص است"
+        )
+
+    try:
+        response = requests.get(
+            f"{supabase_url}/rest/v1/signals",
+            headers={
+                "apikey": supabase_key,
+                "Authorization": f"Bearer {supabase_key}",
+                "Accept": "application/json"
+            },
+            params={
+                "select": "id,symbol,signal_type,signal_date,entry_price,score,reason,status,created_at",
+                "order": "signal_date.desc,score.desc",
+                "limit": 20
+            },
+            timeout=20
+        )
+
+        response.raise_for_status()
+        signals = response.json()
+
+        return {
+            "status": "ok",
+            "total": len(signals),
+            "signals": signals
+        }
+
+    except requests.RequestException as e:
+        raise HTTPException(
+            status_code=502,
+            detail="خطا در دریافت سیگنال‌ها از Supabase"
+        )
