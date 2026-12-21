@@ -116,176 +116,48 @@ def get_value(item, *keys):
 def health():
     return {"status": "ok", "service": "Boursyar"}
 
-
 @app.get("/signals")
-def signals():
+def get_signals():
+    supabase_url = os.getenv("SUPABASE_URL", "").strip()
+    supabase_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+
+    if not supabase_url or not supabase_key:
+        raise HTTPException(
+            status_code=500,
+            detail="تنظیمات Supabase ناقص است"
+        )
+
     try:
-        params = {
-            "market": 0,
-            "paperTypes[0]": 1,
-            "paperTypes[1]": 2,
-            "paperTypes[2]": 3,
-            "paperTypes[3]": 4,
-            "paperTypes[4]": 5,
-            "paperTypes[5]": 6,
-            "paperTypes[6]": 7,
-            "paperTypes[7]": 8,
-            "paperTypes[8]": 9,
-            "withBestLimits": "true",
-            "hEven": 0,
-            "RefID": 0
-        }
-
         response = requests.get(
-            BASE_URL + "/ClosingPrice/GetMarketWatch",
-            params=params,
-            headers=HEADERS,
-            timeout=30
+            f"{supabase_url}/rest/v1/signals",
+            headers={
+                "apikey": supabase_key,
+                "Authorization": f"Bearer {supabase_key}",
+                "Accept": "application/json"
+            },
+            params={
+                "select": "id,symbol,signal_type,signal_date,entry_price,score,reason,status,created_at",
+                "order": "signal_date.desc,score.desc",
+                "limit": 20
+            },
+            timeout=20
         )
+
         response.raise_for_status()
-
-        data = response.json()
-        rows = data.get("marketwatch", [])
-
-        if isinstance(rows, dict):
-            rows = rows.get("marketwatch", [])
-
-        if not isinstance(rows, list):
-            raise ValueError("ساختار اطلاعات بازار نامعتبر است")
-
-        candidates = []
-        valid_rows = 0
-
-        for item in rows:
-            symbol = str(item.get("lva", "")).strip()
-            description = str(item.get("lvc", "")).strip()
-
-            excluded = ["اختیار", "صندوق", "اوراق", "گواهی"]
-
-                
-            if not isinstance(item, dict):
-                continue
-
-            symbol = str(
-                get_value(item, "lva", "lVal18AFC")
-            ).strip()
-
-            # حذف اختیار معامله و نمادهای دارای شماره
-            if (
-                not symbol
-                or any(ch.isdigit() for ch in symbol)
-                or "اختيار" in symbol
-                or "اختیار" in symbol
-            ):
-                continue
-
-            close = number(get_value(item, "pcl", "pClosing"))
-            yesterday = number(get_value(item, "py", "priceYesterday"))
-            last = number(get_value(item, "pdv", "pDrCotVal"))
-            volume = number(get_value(item, "qtj", "qTotTran5J"))
-            value = number(get_value(item, "qtc", "qTotCap"))
-            trades = number(get_value(item, "ztt", "zTotTran"))
-            base_volume = number(get_value(item, "bv", "baseVol"))
-            orders = item.get("blDs", [])
-
-            buy_volume = 0
-            sell_volume = 0
-
-            if isinstance(orders, list):
-                for order in orders:
-                    if isinstance(order, dict):
-                        buy_volume += number(order.get("qmd"))
-                        sell_volume += number(order.get("qmo"))
-
-            order_ratio = (
-                buy_volume / sell_volume
-                if buy_volume > 0 and sell_volume > 0
-                else 0
-            )
-
-            if buy_volume > 0 or sell_volume > 0:
-                item["orderbook_test"] = {
-                    "buy_volume": buy_volume,
-                    "sell_volume": sell_volume,
-                    "ratio": round(order_ratio, 2)
-                }
-            if close <= 0 or yesterday <= 0:
-                continue
-
-            valid_rows += 1
-
-            if value <= 0 or trades <= 0 or volume <= 0:
-                continue
-
-            
-            change = ((close / yesterday) - 1) * 100
-
-            volume_ratio = (
-                volume / base_volume
-                if base_volume > 0 else 0
-            )
-
-            if abs(change) > 5:
-                continue
-
-            if volume_ratio > 10:
-                continue
-                
-            if change >= 1 and last >= close:
-                action = "بررسی خرید"
-                direction_score = min(change, 5) * 6
-
-            elif change <= -1 and last <= close:
-                action = "بررسی فروش"
-                direction_score = min(abs(change), 5) * 6
-
-            else:
-                continue
-
-            activity_score = min(volume_ratio, 3) * 5
-
-            score = min(
-                95,
-                int(50 + direction_score + activity_score)
-            )
-
-            if score < 60:
-                continue
-
-            candidates.append({
-                "symbol": symbol,
-                "action": action,
-                "score": score,
-                "reason": (
-                    f"تغییر قیمت: {change:.2f} درصد"
-                    f" | نسبت حجم به حجم مبنا: {volume_ratio:.2f}"
-                    f" | تعداد معاملات: {int(trades)}"
-                ),
-                "orderbook": item.get("orderbook_test")
-            })
-
-        candidates.sort(
-            key=lambda item: item["score"],
-            reverse=True
-        )
+        signals = response.json()
 
         return {
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "market_rows": len(rows),
-            "valid_rows": valid_rows,
-            "signals": candidates[:2],
-            "orderbook_debug": [
-    item.get("orderbook")
-    for item in candidates[:2]
-],
-            "notice": (
-                "این رتبه‌بندی آزمایشی است و توصیه قطعی "
-                "سرمایه‌گذاری محسوب نمی‌شود."
-            )
+            "status": "ok",
+            "total": len(signals),
+            "signals": signals
         }
 
-    except Exception as error:
-        raise HTTPException(status_code=500, detail=str(error))
+    except requests.RequestException:
+        raise HTTPException(
+            status_code=502,
+            detail="خطا در دریافت سیگنال‌ها از Supabase"
+        )
+
 @app.get("/test-fundai")
 def test_fundai():
     try:
