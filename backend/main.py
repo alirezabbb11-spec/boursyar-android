@@ -1511,7 +1511,14 @@ def test_supabase_write():
 def evaluate_signals(token: str):
     expected_token = os.getenv("EVALUATION_SECRET", "").strip()
     token = token.strip()
-
+    print("TOKEN CHECK:", {
+        "received_length": len(token),
+        "expected_length": len(expected_token),
+        "match": hmac.compare_digest(
+            token.encode("utf-8"),
+            expected_token.encode("utf-8")
+        )
+    })
     if not expected_token or not hmac.compare_digest(
         token.encode("utf-8"),
         expected_token.encode("utf-8")
