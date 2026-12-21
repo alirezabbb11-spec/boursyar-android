@@ -1509,9 +1509,14 @@ def test_supabase_write():
         }
 @app.get("/evaluate-signals")
 def evaluate_signals(token: str):
-    expected_token = os.getenv("EVALUATION_SECRET")
-    
-    if not expected_token or not hmac.compare_digest(token.encode("utf-8"), expected_token.encode("utf-8")):
+expected_token = os.getenv("EVALUATION_SECRET", "").strip()
+token = token.strip()
+
+if not expected_token or not hmac.compare_digest(
+    token.encode("utf-8"),
+    expected_token.encode("utf-8")
+):
+    raise HTTPException(status_code=403, detail="دسترسی غیرمجاز")
         raise HTTPException(status_code=403, detail="دسترسی غیرمجاز")
     try:
         supabase_url = os.getenv("SUPABASE_URL")
