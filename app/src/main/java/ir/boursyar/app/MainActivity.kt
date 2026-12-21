@@ -128,7 +128,7 @@ addCard(
     "وضعیت: $signalStatus\n\n" +
     reasonText
 )
-                        )
+                        
                     }
                 }
 
