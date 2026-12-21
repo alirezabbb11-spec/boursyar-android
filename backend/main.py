@@ -1681,7 +1681,6 @@ def evaluate_signals(token: str):
         }
 @app.get("/signals")
 def get_signals():
-
     supabase_url = os.getenv("SUPABASE_URL", "").strip()
     supabase_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
 
@@ -1716,7 +1715,7 @@ def get_signals():
             "signals": signals
         }
 
-    except requests.RequestException as e:
+    except requests.RequestException:
         raise HTTPException(
             status_code=502,
             detail="خطا در دریافت سیگنال‌ها از Supabase"
