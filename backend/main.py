@@ -1,11 +1,10 @@
 import os
 import time
-import time
-
 fundai_cache = {}
-from datetime import datetime, timezone
+from datetime import datetime, date, timezone
 import math
 import socket
+import hmac
 import requests
 from fastapi import FastAPI, HTTPException
 
@@ -1506,5 +1505,165 @@ def test_supabase_write():
         return {
             "status": "error",
             "step": "delete",
+            "detail": str(e)
+        }
+@app.get("/evaluate-signals")
+def evaluate_signals(token: str):
+    expected_token = os.getenv("EVALUATION_SECRET")
+
+    if not expected_token or not hmac.compare_digest(token, expected_token):
+        raise HTTPException(status_code=403, detail="دسترسی غیرمجاز")
+    try:
+        supabase_url = os.getenv("SUPABASE_URL")
+        secret_key = os.getenv("SUPABASE_SECRET_KEY")
+        api_key = os.getenv("FUNDAI_API_KEY")
+
+        supabase_headers = {
+            "apikey": secret_key,
+            "Authorization": f"Bearer {secret_key}",
+            "Content-Type": "application/json"
+        }
+
+        response = requests.get(
+            f"{supabase_url}/rest/v1/signals",
+            headers=supabase_headers,
+            params={
+                "select": "id,symbol,signal_date,entry_price,status",
+                "status": "eq.pending"
+            },
+            timeout=20
+        )
+
+        response.raise_for_status()
+        signals = response.json()
+
+        stock_slugs = {
+            stock["symbol"]: stock["slug"]
+            for stock in SCANNER_STOCKS
+        }
+
+        results = []
+        errors = []
+
+        for signal in signals:
+
+            symbol = signal["symbol"]
+            slug = stock_slugs.get(symbol)
+
+            if not slug:
+                errors.append({
+                    "symbol": symbol,
+                    "detail": "نماد در فهرست اسکنر پیدا نشد"
+                })
+                continue
+            signal_date = datetime.strptime(
+                signal["signal_date"],
+                "%Y-%m-%d"
+            ).date()
+
+            if (date.today() - signal_date).days < 35:
+                results.append({
+                    "symbol": symbol,
+                    "signal_id": signal["id"],
+                    "status": "waiting_for_20_trading_days"
+                })
+                continue
+            try:
+                price_response = requests.get(
+                    f"https://fundai.ir/api/data/v1/companies/{slug}/prices/",
+                    headers={
+                        "Authorization": f"Bearer {api_key}"
+                    },
+                    params={
+                        "limit": 30,
+                        "adjusted": "true"
+                    },
+                    timeout=20
+                )
+
+                price_response.raise_for_status()
+
+                price_data = price_response.json().get("data") or []
+
+                future_prices = [
+                    item for item in price_data
+                    if item.get("date")
+                    and item["date"] > signal["signal_date"]
+                ]
+
+                future_prices.sort(
+                    key=lambda item: item["date"]
+                )
+
+                entry_price = float(signal["entry_price"])
+
+                updates = {}
+
+                for days in (5, 10, 20):
+
+                    if len(future_prices) >= days:
+
+                        future_price = future_prices[days - 1].get(
+                            "close_rial"
+                        )
+
+                        if future_price is not None:
+
+                            future_price = float(future_price)
+
+                            updates[f"price_after_{days}_days"] = future_price
+
+                            updates[f"return_{days}_days"] = round(
+                                (future_price / entry_price - 1) * 100,
+                                2
+                            )
+
+                if (
+                    "return_5_days" in updates
+                    and "return_10_days" in updates
+                    and "return_20_days" in updates
+                ):
+                    updates["status"] = "completed"
+
+                if updates:
+
+                    update_response = requests.patch(
+                        f"{supabase_url}/rest/v1/signals",
+                        headers={
+                            **supabase_headers,
+                            "Prefer": "return=representation"
+                        },
+                        params={
+                            "id": f"eq.{signal['id']}"
+                        },
+                        json=updates,
+                        timeout=20
+                    )
+
+                    update_response.raise_for_status()
+
+                results.append({
+                    "symbol": symbol,
+                    "signal_id": signal["id"],
+                    "updated_fields": list(updates.keys())
+                })
+
+            except Exception as e:
+                errors.append({
+                    "symbol": symbol,
+                    "detail": str(e)
+                })
+
+        return {
+            "status": "ok",
+            "total_signals": len(signals),
+            "updated": len(results),
+            "errors": errors,
+            "results": results
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
             "detail": str(e)
         }
