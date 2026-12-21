@@ -1241,6 +1241,30 @@ def analyze_stock(symbol, slug):
 
     result = calculate_total_score(price, technical)
 
+    signal_save_result = None
+
+    money_flow_positive = (
+        price.get("individual_net_flow_rial") is not None
+        and price.get("individual_net_flow_rial") > 0
+    )
+
+    if result["technical_score"] >= 8 and money_flow_positive:
+
+        signal_date = price.get("date")
+        entry_price = price.get("close_rial") or price.get("last_rial")
+
+        if signal_date and entry_price:
+
+            signal_save_result = save_signal_to_supabase({
+                "symbol": symbol,
+                "signal_type": "buy",
+                "signal_date": signal_date,
+                "entry_price": entry_price,
+                "score": result["total_score"],
+                "reason": result["reasons"],
+                "status": "pending"
+            })
+
     return {
         "symbol": symbol,
         "slug": slug,
@@ -1251,6 +1275,7 @@ def analyze_stock(symbol, slug):
         "price_cached": price_cached,
         "technical_cached": technical_cached,
         "price_credits_charged": price_result.get("credits_charged", "0"),
+        "signal_save_result": signal_save_result,
         "reasons": result["reasons"]
     }
 
