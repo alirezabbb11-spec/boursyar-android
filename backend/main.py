@@ -1510,6 +1510,7 @@ def test_supabase_write():
 @app.get("/evaluate-signals")
 def evaluate_signals(token: str):
     expected_token = os.getenv("EVALUATION_SECRET")
+    print("EVALUATION_SECRET length:", len(expected_token) if expected_token else 0)
 
     if not expected_token or not hmac.compare_digest(token, expected_token):
         raise HTTPException(status_code=403, detail="دسترسی غیرمجاز")
