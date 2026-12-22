@@ -1143,6 +1143,8 @@ def analyze_stock(symbol, slug):
         "total_score": result["total_score"],
         "technical_score": result["technical_score"],
         "money_flow_score": result["money_flow_score"],
+        "individual_net_flow_rial": price.get("individual_net_flow_rial"),
+        "individual_buyer_power": price.get("individual_buyer_power"),
         "price_cached": price_cached,
         "technical_cached": technical_cached,
         "price_credits_charged": price_result.get("credits_charged", "0"),
