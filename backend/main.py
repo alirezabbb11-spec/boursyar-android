@@ -1264,7 +1264,73 @@ def test_scanner_list():
         "scanner_symbols": stocks,
         "total_symbols": len(stocks)
     }
+def was_stock_analyzed_today(symbol):
 
+    supabase_url = os.getenv("SUPABASE_URL")
+    secret_key = os.getenv("SUPABASE_SECRET_KEY")
+
+    if not supabase_url or not secret_key:
+        return False
+
+    today = date.today().isoformat()
+
+    try:
+        response = requests.get(
+            f"{supabase_url}/rest/v1/stock_daily_analysis",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}"
+            },
+            params={
+                "select": "symbol",
+                "symbol": f"eq.{symbol}",
+                "analysis_date": f"eq.{today}",
+                "limit": 1
+            },
+            timeout=10
+        )
+
+        response.raise_for_status()
+        return len(response.json()) > 0
+
+    except Exception:
+        return False
+
+
+def mark_stock_analyzed_today(symbol):
+
+    supabase_url = os.getenv("SUPABASE_URL")
+    secret_key = os.getenv("SUPABASE_SECRET_KEY")
+
+    if not supabase_url or not secret_key:
+        return False
+
+    today = date.today().isoformat()
+
+    try:
+        response = requests.post(
+            f"{supabase_url}/rest/v1/stock_daily_analysis",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=ignore-duplicates,return=minimal"
+            },
+            params={
+                "on_conflict": "symbol,analysis_date"
+            },
+            json={
+                "symbol": symbol,
+                "analysis_date": today
+            },
+            timeout=10
+        )
+
+        response.raise_for_status()
+        return True
+
+    except Exception:
+        return False
 def analyze_stock(symbol, slug):
 
     api_key = os.getenv("FUNDAI_API_KEY")
