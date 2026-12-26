@@ -926,6 +926,40 @@ def calculate_technical_score(price, technical):
         "sell_score": score,
         "sell_reasons": reasons
     }
+    def determine_signal_type(price, technical):
+
+    buy_result = calculate_technical_score(
+        price,
+        technical
+    )
+
+    sell_result = calculate_sell_score(
+        price,
+        technical
+    )
+
+    buy_score = buy_result["technical_score"]
+    sell_score = sell_result["sell_score"]
+
+    if buy_score >= 6 and buy_score > sell_score:
+        return {
+            "signal_type": "buy",
+            "technical_score": buy_score,
+            "technical_reasons": buy_result["technical_reasons"]
+        }
+
+    if sell_score >= 6 and sell_score > buy_score:
+        return {
+            "signal_type": "sell",
+            "technical_score": sell_score,
+            "technical_reasons": sell_result["sell_reasons"]
+        }
+
+    return {
+        "signal_type": None,
+        "technical_score": max(buy_score, sell_score),
+        "technical_reasons": []
+    }
 def calculate_money_flow_score(price):
 
     score = 0
