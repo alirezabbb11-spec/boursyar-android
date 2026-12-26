@@ -1595,6 +1595,30 @@ def get_fundai_company_catalog():
     return rows
 
 
+def _get_daily_market_watch_snapshot(market_date, api_key):
+    """Reuse the paid market-wide snapshot across retries and server restarts."""
+    cache_key = f"boursyar_market_watch_{market_date}"
+    cached = get_supabase_cache(cache_key, ttl=3 * 86400)
+    if cached is not None:
+        return cached, True
+
+    response = requests.get(
+        "https://fundai.ir/api/data/v1/market/watch/",
+        headers={"Authorization": f"Bearer {api_key}"},
+        timeout=40
+    )
+    response.raise_for_status()
+    snapshot = {
+        "payload": response.json(),
+        "original_credits_charged": number(response.headers.get("X-Credits-Charged", 0))
+    }
+    # Do not silently proceed if the paid snapshot cannot be persisted:
+    # otherwise a retry after a restart could pay for the same market data again.
+    if not save_supabase_cache(cache_key, snapshot):
+        raise Exception("ذخیره پایدار دیده‌بان بازار در Supabase ناموفق بود؛ برای جلوگیری از هزینه تکراری اسکن متوقف شد.")
+    return snapshot, False
+
+
 def _market_candidate_rank(row):
     value = max(0, number(row.get("value_rial")))
     flow = abs(number(row.get("individual_net_flow_rial")))
@@ -1727,17 +1751,13 @@ def test_scanner(credit_check=None):
             and item.get("is_primary_listing", True)
         }
 
-        market_response = requests.get(
-            "https://fundai.ir/api/data/v1/market/watch/",
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=40
-        )
-        market_response.raise_for_status()
-        market_payload = market_response.json()
+        market_snapshot, market_snapshot_cached = _get_daily_market_watch_snapshot(market_date, api_key)
+        market_payload = market_snapshot.get("payload") or {}
         market_rows = market_payload.get("data") or []
         market_meta = market_payload.get("meta") or {}
-        market_charged = number(market_response.headers.get("X-Credits-Charged", 0))
-        remaining_after_market = market_response.headers.get("X-Credits-Remaining")
+        # Cached snapshots cost zero on this attempt; original charge is for audit only.
+        market_charged = 0 if market_snapshot_cached else number(market_snapshot.get("original_credits_charged", 0))
+        remaining_after_market = None
         market_date = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
 
         if not market_rows or not any(row.get("date") == market_date for row in market_rows):
@@ -1746,7 +1766,8 @@ def test_scanner(credit_check=None):
                 "detail": "داده معاملاتی مربوط به امروز در دیده‌بان کل بازار موجود نیست؛ سیگنال قدیمی تولید نشد.",
                 "market_date": market_meta.get("date"),
                 "total_scanned": 0,
-                "market_credits_charged": market_charged
+                "market_credits_charged": market_charged,
+                "market_snapshot_cached": market_snapshot_cached
             }
 
         candidates = []
@@ -1765,7 +1786,11 @@ def test_scanner(credit_check=None):
             candidates.append({**row, "symbol": symbol, "slug": company["slug"]})
 
         candidates.sort(key=_market_candidate_rank, reverse=True)
-        shortlist = candidates[:10]
+        technical_reserve = max(0, int(os.getenv("BOURSYAR_TECHNICAL_CREDIT_RESERVE", "5")))
+        technical_cap = min(50, max(1, int(os.getenv("BOURSYAR_MAX_TECHNICAL_PER_SCAN", "50"))))
+        technical_budget = max(0, available_credits - market_charged - technical_reserve)
+        shortlist_size = min(len(candidates), technical_cap, technical_budget)
+        shortlist = candidates[:shortlist_size]
         if not shortlist:
             return {
                 "status": "blocked",
@@ -1774,19 +1799,18 @@ def test_scanner(credit_check=None):
                 "market_symbols": len(market_rows),
                 "eligible_stocks": 0,
                 "total_scanned": 0,
-                "market_credits_charged": market_charged
+                "market_credits_charged": market_charged,
+                "market_snapshot_cached": market_snapshot_cached
             }
 
-        if market_charged > 100 or (
-            remaining_after_market is not None
-            and int(remaining_after_market) < len(shortlist)
-        ):
+        if market_charged > 100 or technical_budget < len(shortlist):
             return {
                 "status": "blocked",
                 "detail": "هزینه یا مانده اعتبار بازار با سقف امن سازگار نیست؛ تحلیل تکنیکال شروع نشد.",
                 "market_credits_charged": market_charged,
                 "credits_remaining": remaining_after_market,
                 "technical_requests_planned": len(shortlist),
+                "technical_credit_budget": technical_budget,
                 "total_scanned": 0
             }
 
@@ -1853,6 +1877,9 @@ def test_scanner(credit_check=None):
             "market_symbols": len(market_rows),
             "eligible_stocks": len(candidates),
             "shortlist_size": len(shortlist),
+            "technical_credit_budget": technical_budget,
+            "market_snapshot_cached": market_snapshot_cached,
+            "market_snapshot_original_credits_charged": market_snapshot.get("original_credits_charged", 0),
             "total_scanned": len(results),
             "total_skipped": len(skipped),
             "skipped_symbols": skipped,
