@@ -1239,15 +1239,16 @@ def get_cached_data(cache_key, fetch_function, ttl=900):
 
     data = fetch_function()
 
+    # Persist paid API results before treating them as safely cached.
+    # If persistence fails, stop instead of silently risking a duplicate
+    # paid request after a server restart.
+    if not save_supabase_cache(cache_key, data):
+        raise Exception("ذخیره پایدار داده FundAI در Supabase ناموفق بود؛ برای جلوگیری از هزینه تکراری اسکن متوقف شد.")
+
     fundai_cache[cache_key] = {
         "time": now,
         "data": data
     }
-
-    save_supabase_cache(
-        cache_key,
-        data
-    )
 
     return data, False
 
@@ -1840,16 +1841,8 @@ def test_scanner(credit_check=None):
                     errors.append({"symbol": symbol, "detail": "داده تکنیکال امروز موجود نیست"})
                     continue
                 technical_credits += number(result.get("technical_credits_charged", 0))
-                if not mark_stock_analyzed_today(symbol):
-                    return {
-                        "status": "blocked",
-                        "detail": "ثبت تحلیل روزانه در Supabase ناموفق بود؛ اسکن متوقف شد.",
-                        "symbol": symbol,
-                        "total_scanned": len(results),
-                        "market_credits_charged": market_charged,
-                        "technical_credits_charged": technical_credits
-                    }
-                result["daily_analysis_saved"] = True
+                # Daily completion is recorded only after selected signals
+                # have been persisted successfully (see below).
                 results.append(result)
             except Exception as e:
                 errors.append({"symbol": symbol, "detail": str(e)})
@@ -1880,6 +1873,23 @@ def test_scanner(credit_check=None):
                 "score": item["total_score"],
                 "save_result": save_result
             })
+            if save_result.get("status") != "ok":
+                errors.append({
+                    "symbol": item["symbol"],
+                    "detail": "ذخیره سیگنال در Supabase ناموفق بود؛ تحلیل روزانه این نماد ثبت نهایی نمی‌شود."
+                })
+
+        # Mark symbols only after their signal persistence has been attempted
+        # and all selected signals were saved (or confirmed as duplicates).
+        if not any(item.get("signal_save_result", {}).get("status") != "ok" for item in top_signals):
+            for item in results:
+                if not mark_stock_analyzed_today(item["symbol"]):
+                    errors.append({
+                        "symbol": item["symbol"],
+                        "detail": "ثبت تحلیل روزانه در Supabase ناموفق بود."
+                    })
+                else:
+                    item["daily_analysis_saved"] = True
 
         return {
             "status": "error" if errors else "ok",
