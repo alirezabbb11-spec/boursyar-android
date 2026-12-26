@@ -1329,15 +1329,19 @@ SCANNER_STOCKS = [
     {"symbol": "شپدیس", "slug": "shapdis"},
     {"symbol": "وغدیر", "slug": "vghadir"}
 ]
+
 @app.get("/test-scanner")
 def test_scanner():
 
     results = []
     errors = []
+    total_scanned = 0
 
     for stock in SCANNER_STOCKS[:5]:
 
         try:
+            total_scanned += 1
+
             result = analyze_stock(
                 stock["symbol"],
                 stock["slug"]
@@ -1357,18 +1361,53 @@ def test_scanner():
                 "detail": str(e)
             })
 
-    results.sort(
+    candidates = [
+        item for item in results
+        if item.get("signal_type") in ("buy", "sell")
+        and item.get("signal_date")
+        and item.get("entry_price")
+    ]
+
+    candidates.sort(
         key=lambda x: x["total_score"],
         reverse=True
     )
 
+    top_signals = candidates[:2]
+
+    saved_signals = []
+
+    for item in top_signals:
+
+        save_result = save_signal_to_supabase({
+            "symbol": item["symbol"],
+            "signal_type": item["signal_type"],
+            "signal_date": item["signal_date"],
+            "entry_price": item["entry_price"],
+            "score": item["total_score"],
+            "reason": item["reasons"],
+            "status": "pending"
+        })
+
+        saved_signals.append({
+            "symbol": item["symbol"],
+            "signal_type": item["signal_type"],
+            "score": item["total_score"],
+            "save_result": save_result
+        })
+
     return {
         "status": "ok",
-        "total_scanned": len(results),
+        "total_scanned": total_scanned,
+        "total_results": len(results),
+        "total_candidates": len(candidates),
+        "selected_count": len(top_signals),
         "total_errors": len(errors),
-        "results": results,
+        "selected_signals": top_signals,
+        "saved_signals": saved_signals,
         "errors": errors
     }
+
 @app.get("/test-supabase")
 def test_supabase():
     try:
