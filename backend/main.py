@@ -926,7 +926,8 @@ def calculate_sell_score(price, technical):
         "sell_score": score,
         "sell_reasons": reasons
     }
-    def determine_signal_type(price, technical):
+
+def determine_signal_type(price, technical):
 
     buy_result = calculate_technical_score(
         price,
@@ -960,6 +961,7 @@ def calculate_sell_score(price, technical):
         "technical_score": max(buy_score, sell_score),
         "technical_reasons": []
     }
+
 def calculate_money_flow_score(price):
 
     score = 0
