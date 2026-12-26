@@ -1373,6 +1373,24 @@ SCANNER_STOCKS = [
 @app.get("/test-scanner")
 def test_scanner():
 
+    credit_check = check_fundai_credits()
+
+    if credit_check["status"] != "ok":
+        return {
+            "status": "error",
+            "detail": "بررسی اعتبار FundAI ناموفق بود",
+            "credit_check": credit_check,
+            "total_scanned": 0
+        }
+
+    if not credit_check["can_scan"]:
+        return {
+            "status": "blocked",
+            "detail": "اعتبار FundAI کافی نیست. اسکن انجام نشد.",
+            "credits": credit_check["credits"],
+            "total_scanned": 0
+        }
+
     results = []
     errors = []
     total_scanned = 0
@@ -1438,6 +1456,7 @@ def test_scanner():
 
     return {
         "status": "ok",
+        "credits_before_scan": credit_check["credits"],
         "total_scanned": total_scanned,
         "total_results": len(results),
         "total_candidates": len(candidates),
