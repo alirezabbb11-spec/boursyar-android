@@ -1559,7 +1559,39 @@ def test_scanner():
         "saved_signals": saved_signals,
         "errors": errors
     }
+@app.get("/test-cache")
+def test_cache():
 
+    test_key = "boursyar_cache_test"
+
+    test_data = {
+        "message": "آزمایش Cache موفق",
+        "value": 12345
+    }
+
+    saved = save_supabase_cache(
+        test_key,
+        test_data
+    )
+
+    if not saved:
+        return {
+            "status": "error",
+            "step": "save",
+            "detail": "ذخیره Cache ناموفق بود"
+        }
+
+    loaded = get_supabase_cache(
+        test_key,
+        ttl=900
+    )
+
+    return {
+        "status": "ok" if loaded == test_data else "error",
+        "saved": saved,
+        "loaded_data": loaded,
+        "match": loaded == test_data
+    }
 @app.get("/test-supabase")
 def test_supabase():
     try:
