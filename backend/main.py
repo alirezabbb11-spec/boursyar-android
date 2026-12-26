@@ -1273,7 +1273,9 @@ def was_stock_analyzed_today(symbol):
     if not supabase_url or not secret_key:
         return False
 
-    today = date.today().isoformat()
+    today = datetime.now(
+        ZoneInfo("Asia/Tehran")
+    ).date().isoformat()
 
     try:
         response = requests.get(
@@ -1306,7 +1308,9 @@ def mark_stock_analyzed_today(symbol):
     if not supabase_url or not secret_key:
         return False
 
-    today = date.today().isoformat()
+    today = datetime.now(
+        ZoneInfo("Asia/Tehran")
+    ).date().isoformat()
 
     try:
         response = requests.post(
