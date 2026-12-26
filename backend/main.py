@@ -1132,6 +1132,7 @@ def test_scanner_list():
         "total_symbols": len(stocks)
     }
 
+
 def analyze_stock(symbol, slug):
 
     api_key = os.getenv("FUNDAI_API_KEY")
@@ -1151,7 +1152,12 @@ def analyze_stock(symbol, slug):
             timeout=20
         )
         response.raise_for_status()
-        credits = response.headers.get("X-Credits-Charged", "0")
+
+        credits = response.headers.get(
+            "X-Credits-Charged",
+            "0"
+        )
+
         return {
             "data": response.json(),
             "credits_charged": credits
@@ -1185,47 +1191,72 @@ def analyze_stock(symbol, slug):
     price = price_data[0]
     technical = technical_data[0]
 
-    result = calculate_total_score(price, technical)
-
-    signal_save_result = None
-
-    money_flow_positive = (
-        price.get("individual_net_flow_rial") is not None
-        and price.get("individual_net_flow_rial") > 0
+    signal_result = determine_signal_type(
+        price,
+        technical
     )
 
-    if result["technical_score"] >= 8 and money_flow_positive:
+    signal_type = signal_result["signal_type"]
+    technical_score = signal_result["technical_score"]
+    reasons = list(signal_result["technical_reasons"])
 
-        signal_date = price.get("date")
-        entry_price = price.get("close_rial") or price.get("last_rial")
+    net_flow = price.get("individual_net_flow_rial")
+    buyer_power = price.get("individual_buyer_power")
 
-        if signal_date and entry_price:
+    money_flow_score = 0
 
-            signal_save_result = save_signal_to_supabase({
-                "symbol": symbol,
-                "signal_type": "buy",
-                "signal_date": signal_date,
-                "entry_price": entry_price,
-                "score": result["total_score"],
-                "reason": result["reasons"],
-                "status": "pending"
-            })
+    if signal_type == "buy":
+
+        if net_flow is None or net_flow <= 0:
+            signal_type = None
+        else:
+            money_flow_score += 3
+            reasons.append("ورود پول حقیقی")
+
+            if buyer_power is not None and buyer_power > 1:
+                money_flow_score += 2
+                reasons.append(
+                    "قدرت خریدار حقیقی بیشتر از فروشنده"
+                )
+
+    elif signal_type == "sell":
+
+        if net_flow is None or net_flow >= 0:
+            signal_type = None
+        else:
+            money_flow_score += 3
+            reasons.append("خروج پول حقیقی")
+
+            if buyer_power is not None and buyer_power < 1:
+                money_flow_score += 2
+                reasons.append(
+                    "قدرت فروشنده حقیقی بیشتر از خریدار"
+                )
+
+    total_score = technical_score + money_flow_score
 
     return {
         "symbol": symbol,
         "slug": slug,
         "date": price.get("date_jalali"),
-        "total_score": result["total_score"],
-        "technical_score": result["technical_score"],
-        "money_flow_score": result["money_flow_score"],
-        "individual_net_flow_rial": price.get("individual_net_flow_rial"),
-        "individual_buyer_power": price.get("individual_buyer_power"),
+        "signal_date": price.get("date"),
+        "signal_type": signal_type,
+        "total_score": total_score,
+        "technical_score": technical_score,
+        "money_flow_score": money_flow_score,
+        "individual_net_flow_rial": net_flow,
+        "individual_buyer_power": buyer_power,
         "price_cached": price_cached,
         "technical_cached": technical_cached,
-        "price_credits_charged": price_result.get("credits_charged", "0"),
-        "signal_save_result": signal_save_result,
-        "reasons": result["reasons"]
+        "price_credits_charged": price_result.get(
+            "credits_charged",
+            "0"
+        ),
+        "entry_price": price.get("close_rial") or price.get("last_rial"),
+        "signal_save_result": None,
+        "reasons": reasons
     }
+
 
 
 
