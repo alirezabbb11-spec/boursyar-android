@@ -1728,6 +1728,18 @@ def scan_on_open(authorization: str = Header(default="")):
     if not supabase_url or not secret_key:
         raise HTTPException(status_code=500, detail="تنظیمات پایگاه داده ناقص است")
 
+    # Check credits before taking today's lock. A zero-credit attempt must not
+    # consume the daily slot, so the user can retry after topping up.
+    credit_check = check_fundai_credits()
+    if credit_check.get("status") != "ok":
+        return {"status": "error", "detail": "بررسی اعتبار FundAI ناموفق بود؛ اسکن انجام نشد."}
+    if not credit_check.get("can_scan"):
+        return {
+            "status": "blocked",
+            "detail": "اعتبار FundAI کافی نیست؛ اسکن انجام نشد و قفل روزانه ثبت نشد.",
+            "credits": credit_check.get("credits", 0)
+        }
+
     today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
     headers = {
         "apikey": secret_key,
