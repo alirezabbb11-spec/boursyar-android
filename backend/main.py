@@ -1769,7 +1769,7 @@ def test_scanner(credit_check=None):
         # the complete free catalogue BEFORE making the paid market-wide call.
         if not retry_snapshot_exists:
             estimated_market_rows = min(len(catalog), 2000)
-            estimated_market_cost = max(25, math.ceil(estimated_market_rows * 0.5 * 1.15))
+            estimated_market_cost = min(100, max(25, math.ceil(estimated_market_rows * 0.5)))
             minimum_credits = estimated_market_cost + technical_reserve + 1
             if available_credits < minimum_credits:
                 return {
@@ -2028,9 +2028,9 @@ def scan_on_open(authorization: str = Header(default="")):
         try:
             catalog = get_fundai_company_catalog()
             catalogue_count = len(catalog)
-            estimated_market_cost = max(
-                25,
-                math.ceil(min(catalogue_count, 2000) * 0.5 * 1.15)
+            estimated_market_cost = min(
+                100,
+                max(25, math.ceil(min(catalogue_count, 2000) * 0.5))
             )
             technical_target = min(
                 50,
