@@ -1205,12 +1205,31 @@ def get_cached_data(cache_key, fetch_function, ttl=900):
     if cached and now - cached["time"] < ttl:
         return cached["data"], True
 
+    persistent_data = get_supabase_cache(
+        cache_key,
+        ttl
+    )
+
+    if persistent_data is not None:
+
+        fundai_cache[cache_key] = {
+            "time": now,
+            "data": persistent_data
+        }
+
+        return persistent_data, True
+
     data = fetch_function()
 
     fundai_cache[cache_key] = {
         "time": now,
         "data": data
     }
+
+    save_supabase_cache(
+        cache_key,
+        data
+    )
 
     return data, False
 
