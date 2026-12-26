@@ -1594,6 +1594,30 @@ def test_cache():
         "loaded_data": loaded,
         "match": loaded == test_data
     }
+   @app.get("/test-cache-read")
+def test_cache_read():
+
+    test_key = "boursyar_cache_test"
+
+    loaded = get_supabase_cache(
+        test_key,
+        ttl=86400
+    )
+
+    if loaded is None:
+        return {
+            "status": "error",
+            "detail": "داده آزمایشی پیدا نشد"
+        }
+
+    return {
+        "status": "ok",
+        "loaded_data": loaded,
+        "match": loaded == {
+            "message": "آزمایش Cache موفق",
+            "value": 12345
+        }
+    } 
 @app.get("/test-supabase")
 def test_supabase():
     try:
