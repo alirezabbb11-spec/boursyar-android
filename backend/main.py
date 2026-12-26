@@ -1271,7 +1271,7 @@ def was_stock_analyzed_today(symbol):
     secret_key = os.getenv("SUPABASE_SECRET_KEY")
 
     if not supabase_url or not secret_key:
-        return False
+        raise Exception("تنظیمات Supabase موجود نیست")
 
     today = datetime.now(
         ZoneInfo("Asia/Tehran")
@@ -1294,12 +1294,13 @@ def was_stock_analyzed_today(symbol):
         )
 
         response.raise_for_status()
+
         return len(response.json()) > 0
 
-    except Exception:
-        return False
-
-
+    except Exception as e:
+        raise Exception(
+            f"بررسی تحلیل روزانه در Supabase ناموفق بود: {str(e)}"
+        )
 def mark_stock_analyzed_today(symbol):
 
     supabase_url = os.getenv("SUPABASE_URL")
