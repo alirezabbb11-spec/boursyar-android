@@ -1565,9 +1565,12 @@ SCANNER_STOCKS = [
     {"symbol": "شپدیس", "slug": "shapdis"},
     {"symbol": "وغدیر", "slug": "vghadir"}
 ]
-def test_scanner():
+def test_scanner(credit_check=None):
 
-    credit_check = check_fundai_credits()
+    # Reuse the caller's preflight result so one app-open scan checks
+    # the FundAI balance only once. Direct internal callers may omit it.
+    if credit_check is None:
+        credit_check = check_fundai_credits()
 
     if credit_check["status"] != "ok":
         return {
@@ -1763,20 +1766,22 @@ def scan_on_open(authorization: str = Header(default="")):
         "Content-Type": "application/json"
     }
     try:
+        # Atomic database lock: only one request can acquire today's scan.
+        # Failed scans can retry, and abandoned running locks expire after 30 minutes.
         lock_response = requests.post(
-            f"{supabase_url}/rest/v1/scan_runs",
-            headers={**headers, "Prefer": "resolution=ignore-duplicates,return=representation"},
-            params={"on_conflict": "scan_date"},
-            json={"scan_date": today, "status": "running"},
+            f"{supabase_url}/rest/v1/rpc/acquire_daily_scan_lock",
+            headers=headers,
+            json={"p_scan_date": today, "p_stale_after_minutes": 30},
             timeout=15
         )
         lock_response.raise_for_status()
-        created = lock_response.json()
-        if not created:
+        acquired = lock_response.json()
+
+        if not acquired:
             existing_response = requests.get(
                 f"{supabase_url}/rest/v1/scan_runs",
                 headers=headers,
-                params={"select": "status,scanned_count,error_detail", "scan_date": f"eq.{today}", "limit": 1},
+                params={"select": "status,scanned_count,error_detail,started_at", "scan_date": f"eq.{today}", "limit": 1},
                 timeout=15
             )
             existing_response.raise_for_status()
@@ -1784,9 +1789,13 @@ def scan_on_open(authorization: str = Header(default="")):
             state = rows[0] if rows else {"status": "unknown"}
             if state.get("status") == "completed":
                 return {"status": "already_scanned", "scan_date": today, "signals": get_signals(authorization)["signals"]}
-            return {"status": state.get("status", "running"), "scan_date": today, "detail": "اسکن امروز قبلاً آغاز شده یا متوقف شده است؛ برای جلوگیری از مصرف تکراری اعتبار، دوباره اجرا نمی‌شود."}
+            return {
+                "status": state.get("status", "unknown"),
+                "scan_date": today,
+                "detail": "اسکن امروز در حال اجراست؛ برای جلوگیری از مصرف تکراری اعتبار، درخواست جدید اجرا نشد."
+            }
 
-        result = test_scanner()
+        result = test_scanner(credit_check=credit_check)
         scan_status = "completed" if result.get("status") == "ok" else "failed"
         scanned_count = int(result.get("total_scanned", 0) or 0)
         requests.patch(
