@@ -1435,6 +1435,7 @@ def test_supabase():
             "status": "error",
             "detail": str(e)
         }
+
 def save_signal_to_supabase(signal):
 
     supabase_url = os.getenv("SUPABASE_URL")
@@ -1462,8 +1463,26 @@ def save_signal_to_supabase(signal):
             timeout=20
         )
 
+        if response.status_code not in (200, 201):
+            return {
+                "status": "error",
+                "http_status": response.status_code,
+                "detail": response.text
+            }
+
+        try:
+            response_data = response.json()
+        except ValueError:
+            response_data = None
+
+        if isinstance(response_data, list) and len(response_data) == 0:
+            operation = "duplicate"
+        else:
+            operation = "saved"
+
         return {
-            "status": "ok" if response.status_code in (200, 201) else "error",
+            "status": "ok",
+            "operation": operation,
             "http_status": response.status_code,
             "detail": response.text
         }
@@ -1473,6 +1492,7 @@ def save_signal_to_supabase(signal):
             "status": "error",
             "detail": str(e)
         }
+
 @app.get("/test-supabase-write")
 def test_supabase_write():
 
