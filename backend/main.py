@@ -204,7 +204,7 @@ def test_fundai_api():
             "status": "error",
             "detail": str(e)
         }
-        def check_fundai_credits():
+def check_fundai_credits():
 
     api_key = os.getenv("FUNDAI_API_KEY")
 
