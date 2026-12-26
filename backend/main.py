@@ -9,6 +9,7 @@ import hmac
 import hashlib
 import requests
 from fastapi import FastAPI, HTTPException, Header, Request
+from fastapi.responses import JSONResponse
 
 
 app = FastAPI(title="Boursyar API")
@@ -20,7 +21,7 @@ async def disable_public_diagnostics(request: Request, call_next):
     # Some of these endpoints make paid FundAI requests or write test records.
     path = request.url.path
     if path.startswith("/test-") or path == "/check-fundai-credits":
-        raise HTTPException(status_code=404, detail="Not found")
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
     return await call_next(request)
 
 
