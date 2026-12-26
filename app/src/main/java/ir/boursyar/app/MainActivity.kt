@@ -202,13 +202,15 @@ class MainActivity : Activity() {
             .putString("token_data", Base64.encodeToString(encrypted, Base64.NO_WRAP)).apply()
     }
 
-    private fun readToken(): String? = try {
-        val ivText = prefs.getString("token_iv", null) ?: return null
-        val dataText = prefs.getString("token_data", null) ?: return null
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getKey(), GCMParameterSpec(128, Base64.decode(ivText, Base64.NO_WRAP)))
-        String(cipher.doFinal(Base64.decode(dataText, Base64.NO_WRAP)), Charsets.UTF_8)
-    } catch (_: Exception) { null }
+    private fun readToken(): String? {
+        return try {
+            val ivText = prefs.getString("token_iv", null) ?: return null
+            val dataText = prefs.getString("token_data", null) ?: return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getKey(), GCMParameterSpec(128, Base64.decode(ivText, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(dataText, Base64.NO_WRAP)), Charsets.UTF_8)
+        } catch (_: Exception) { null }
+    }
 
     private fun clearToken() { prefs.edit().remove("token_iv").remove("token_data").apply() }
 
