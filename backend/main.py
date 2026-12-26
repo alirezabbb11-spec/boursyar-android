@@ -887,7 +887,7 @@ def calculate_technical_score(price, technical):
         "technical_score": score,
         "technical_reasons": reasons
     }
-    def calculate_sell_score(price, technical):
+def calculate_sell_score(price, technical):
 
     score = 0
     reasons = []
