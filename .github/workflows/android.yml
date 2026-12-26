@@ -2,6 +2,8 @@ name: Build Boursyar APK
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1,4'
   push:
     branches:
       - main
@@ -22,6 +24,23 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Restore stable Android signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: boursyar-debug-signing-key-v1
+      - name: Create stable Android signing key if missing
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \\
+              -keystore "$HOME/.android/debug.keystore" \\
+              -storepass android \\
+              -alias androiddebugkey \\
+              -keypass android \\
+              -keyalg RSA -keysize 2048 -validity 10000 \\
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Check backend Python syntax
         run: python -m py_compile backend/main.py
       - name: Build debug APK
@@ -29,6 +48,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: boursyar-1.1.0-debug-apk
+          name: boursyar-1.0.0-v2-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
