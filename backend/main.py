@@ -1619,6 +1619,13 @@ def _get_daily_market_watch_snapshot(market_date, api_key):
     return snapshot, False
 
 
+def _has_daily_market_watch_snapshot(market_date):
+    try:
+        return get_supabase_cache(f"boursyar_market_watch_{market_date}", ttl=3 * 86400) is not None
+    except Exception:
+        return False
+
+
 def _market_candidate_rank(row):
     value = max(0, number(row.get("value_rial")))
     flow = abs(number(row.get("individual_net_flow_rial")))
@@ -1725,14 +1732,18 @@ def test_scanner(credit_check=None):
     if credit_check.get("status") != "ok":
         return {"status": "error", "detail": "بررسی اعتبار FundAI ناموفق بود", "credit_check": credit_check, "total_scanned": 0}
 
-    minimum_credits = int(os.getenv("BOURSYAR_MIN_SCAN_CREDITS", "115"))
+    market_date = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
     available_credits = int(credit_check.get("credits", 0) or 0)
+    retry_snapshot_exists = _has_daily_market_watch_snapshot(market_date)
+    retry_minimum = max(1, int(os.getenv("BOURSYAR_TECHNICAL_CREDIT_RESERVE", "5")) + 1)
+    minimum_credits = retry_minimum if retry_snapshot_exists else int(os.getenv("BOURSYAR_MIN_SCAN_CREDITS", "115"))
     if available_credits < minimum_credits:
         return {
             "status": "blocked",
-            "detail": "اعتبار برای اسکن کامل و ذخیره حاشیه امن کافی نیست؛ هیچ درخواست پولی ارسال نشد.",
+            "detail": "اعتبار برای شروع اسکن یا ادامه امن اسکن نیمه‌تمام کافی نیست؛ هیچ درخواست پولی ارسال نشد.",
             "credits": available_credits,
             "minimum_required": minimum_credits,
+            "market_snapshot_cached": retry_snapshot_exists,
             "total_scanned": 0
         }
 
@@ -1758,7 +1769,6 @@ def test_scanner(credit_check=None):
         # Cached snapshots cost zero on this attempt; original charge is for audit only.
         market_charged = 0 if market_snapshot_cached else number(market_snapshot.get("original_credits_charged", 0))
         remaining_after_market = None
-        market_date = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
 
         if not market_rows or not any(row.get("date") == market_date for row in market_rows):
             return {
@@ -1961,16 +1971,19 @@ def scan_on_open(authorization: str = Header(default="")):
             "detail": "نسخه اسکن کل بازار هنوز فعال نشده است؛ هیچ اعتبار پولی مصرف نشد و قفل روزانه ثبت نشد."
         }
 
-    minimum_credits = int(os.getenv("BOURSYAR_MIN_SCAN_CREDITS", "115"))
+    today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+    retry_snapshot_exists = _has_daily_market_watch_snapshot(today)
+    retry_minimum = max(1, int(os.getenv("BOURSYAR_TECHNICAL_CREDIT_RESERVE", "5")) + 1)
+    minimum_credits = retry_minimum if retry_snapshot_exists else int(os.getenv("BOURSYAR_MIN_SCAN_CREDITS", "115"))
     if int(credit_check.get("credits", 0) or 0) < minimum_credits:
         return {
             "status": "blocked",
-            "detail": "اعتبار کافی برای اسکن کامل با حاشیه امن وجود ندارد؛ هیچ درخواست پولی ارسال نشد و قفل روزانه ثبت نشد.",
+            "detail": "اعتبار برای شروع اسکن یا ادامه امن اسکن نیمه‌تمام کافی نیست؛ قفل روزانه ثبت نشد.",
             "credits": credit_check.get("credits", 0),
-            "minimum_required": minimum_credits
+            "minimum_required": minimum_credits,
+            "market_snapshot_cached": retry_snapshot_exists
         }
 
-    today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
     headers = {
         "apikey": secret_key,
         "Authorization": f"Bearer {secret_key}",
