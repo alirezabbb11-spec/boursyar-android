@@ -16,11 +16,16 @@ app = FastAPI(title="Boursyar API")
 
 
 @app.middleware("http")
-async def disable_public_diagnostics(request: Request, call_next):
-    # Diagnostic endpoints are intentionally unavailable to public callers.
-    # Some of these endpoints make paid FundAI requests or write test records.
-    path = request.url.path
-    if path.startswith("/test-") or path == "/check-fundai-credits":
+async def restrict_public_api(request: Request, call_next):
+    # Public API surface is deliberately allow-listed. All diagnostics,
+    # test routes, and internal maintenance endpoints remain inaccessible.
+    allowed_paths = {
+        "/health",
+        "/signals",
+        "/pair",
+        "/scan-on-open",
+    }
+    if request.url.path not in allowed_paths:
         return JSONResponse(status_code=404, content={"detail": "Not found"})
     return await call_next(request)
 
