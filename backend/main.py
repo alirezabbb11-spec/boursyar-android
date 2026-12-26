@@ -1586,26 +1586,43 @@ def test_scanner():
                 skipped.append(symbol)
                 continue
 
-            total_scanned += 1
+        except Exception as e:
+            return {
+                "status": "blocked",
+                "detail": "ارتباط با Supabase برقرار نشد. اسکن متوقف شد.",
+                "error": str(e),
+                "total_scanned": total_scanned
+            }
+
+        total_scanned += 1
+
+        try:
 
             result = analyze_stock(
                 symbol,
                 slug
             )
 
-            if result:
-
-                marked = mark_stock_analyzed_today(symbol)
-
-                result["daily_analysis_saved"] = marked
-
-                results.append(result)
-
-            else:
+            if not result:
                 errors.append({
                     "symbol": symbol,
                     "detail": "داده خالی است"
                 })
+                continue
+
+            marked = mark_stock_analyzed_today(symbol)
+
+            if not marked:
+                return {
+                    "status": "blocked",
+                    "detail": "ثبت تحلیل روزانه در Supabase ناموفق بود. اسکن متوقف شد.",
+                    "symbol": symbol,
+                    "total_scanned": total_scanned
+                }
+
+            result["daily_analysis_saved"] = True
+
+            results.append(result)
 
         except Exception as e:
             errors.append({
