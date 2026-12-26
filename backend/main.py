@@ -1592,22 +1592,42 @@ def test_cache():
 @app.get("/test-cache-read")
 def test_cache_read():
 
-    price_data = get_supabase_cache(
-        "boursyar_test_price",
-        ttl=86400
-    )
+    fetch_calls = []
 
-    technical_data = get_supabase_cache(
-        "boursyar_test_technical",
-        ttl=86400
-    )
+    def blocked_fetch():
+        fetch_calls.append("called")
+        raise Exception("Fetch should not run")
+
+    results = {}
+
+    for cache_key in [
+        "boursyar_test_price",
+        "boursyar_test_technical"
+    ]:
+
+        try:
+            data, cached = get_cached_data(
+                cache_key,
+                blocked_fetch,
+                ttl=86400
+            )
+
+            results[cache_key] = {
+                "found": data is not None,
+                "cached": cached
+            }
+
+        except Exception as e:
+            results[cache_key] = {
+                "found": False,
+                "cached": False,
+                "error": str(e)
+            }
 
     return {
-        "status": "ok" if price_data is not None and technical_data is not None else "error",
-        "price_found": price_data is not None,
-        "technical_found": technical_data is not None,
-        "price_data": price_data,
-        "technical_data": technical_data
+        "status": "ok" if not fetch_calls else "error",
+        "fetch_called": len(fetch_calls),
+        "results": results
     }
 @app.get("/test-supabase")
 def test_supabase():
