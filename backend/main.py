@@ -1666,7 +1666,7 @@ def test_scanner():
         })
 
     return {
-        "status": "ok",
+        "status": "error" if errors else "ok",
         "credits_before_scan": credit_check["credits"],
         "total_scanned": total_scanned,
         "total_skipped": len(skipped),
