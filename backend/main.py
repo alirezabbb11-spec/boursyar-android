@@ -6,8 +6,9 @@ from zoneinfo import ZoneInfo
 import math
 import socket
 import hmac
+import hashlib
 import requests
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header, Request
 
 
 app = FastAPI(title="Boursyar API")
@@ -118,7 +119,9 @@ def health():
     return {"status": "ok", "service": "Boursyar"}
 
 @app.get("/signals")
-def get_signals():
+def get_signals(authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
     supabase_url = os.getenv("SUPABASE_URL", "").strip()
     supabase_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
 
@@ -272,7 +275,6 @@ def test_fundai_company(symbol: str = "فولاد"):
             "status": "error",
             "detail": str(e)
         }
-@app.get("/test-fundai-price")
 def test_fundai_price():
     try:
         api_key = os.getenv("FUNDAI_API_KEY")
@@ -1047,7 +1049,6 @@ def calculate_total_score(price, technical):
         )
     }
 
-@app.get("/test-score-foulad")
 def test_score_foulad():
 
     try:
@@ -1128,7 +1129,7 @@ def get_supabase_cache(cache_key, ttl=900):
     secret_key = os.getenv("SUPABASE_SECRET_KEY")
 
     if not supabase_url or not secret_key:
-        return None
+        raise Exception("تنظیمات Supabase برای Cache موجود نیست")
 
     try:
         response = requests.get(
@@ -1160,8 +1161,8 @@ def get_supabase_cache(cache_key, ttl=900):
 
         return rows[0]["cache_data"]
 
-    except Exception:
-        return None
+    except Exception as e:
+        raise Exception(f"خواندن Cache از Supabase ناموفق بود: {str(e)}")
 
 
 def save_supabase_cache(cache_key, data):
@@ -1548,7 +1549,6 @@ SCANNER_STOCKS = [
     {"symbol": "شپدیس", "slug": "shapdis"},
     {"symbol": "وغدیر", "slug": "vghadir"}
 ]
-@app.get("/test-scanner")
 def test_scanner():
 
     credit_check = check_fundai_credits()
@@ -1679,6 +1679,106 @@ def test_scanner():
         "saved_signals": saved_signals,
         "errors": errors
     }
+
+def _make_app_token(expiry):
+    secret = os.getenv("EVALUATION_SECRET", "").strip()
+    payload = str(expiry)
+    signature = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{signature}"
+
+
+def _valid_app_token(authorization):
+    if not authorization.startswith("Bearer "):
+        return False
+    token = authorization[7:].strip()
+    try:
+        expiry_text, signature = token.split(".", 1)
+        expiry = int(expiry_text)
+    except (ValueError, TypeError):
+        return False
+    if expiry < int(time.time()):
+        return False
+    expected = _make_app_token(expiry)
+    return hmac.compare_digest(token, expected)
+
+
+@app.post("/pair")
+async def pair_app(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="درخواست نامعتبر است")
+    supplied = str(body.get("pairing_code", ""))
+    expected = os.getenv("APP_PAIRING_CODE", "").strip()
+    if not expected or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="کد اتصال نادرست است")
+    if not os.getenv("EVALUATION_SECRET", "").strip():
+        raise HTTPException(status_code=500, detail="تنظیم امنیتی سرور ناقص است")
+    expiry = int(time.time()) + 31536000
+    return {"status": "ok", "access_token": _make_app_token(expiry), "expires_at": expiry}
+
+
+@app.post("/scan-on-open")
+def scan_on_open(authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="اتصال امن اپ منقضی یا نامعتبر است")
+
+    supabase_url = os.getenv("SUPABASE_URL", "").strip()
+    secret_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    if not supabase_url or not secret_key:
+        raise HTTPException(status_code=500, detail="تنظیمات پایگاه داده ناقص است")
+
+    today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+    headers = {
+        "apikey": secret_key,
+        "Authorization": f"Bearer {secret_key}",
+        "Content-Type": "application/json"
+    }
+    try:
+        lock_response = requests.post(
+            f"{supabase_url}/rest/v1/scan_runs",
+            headers={**headers, "Prefer": "resolution=ignore-duplicates,return=representation"},
+            params={"on_conflict": "scan_date"},
+            json={"scan_date": today, "status": "running"},
+            timeout=15
+        )
+        lock_response.raise_for_status()
+        created = lock_response.json()
+        if not created:
+            existing_response = requests.get(
+                f"{supabase_url}/rest/v1/scan_runs",
+                headers=headers,
+                params={"select": "status,scanned_count,error_detail", "scan_date": f"eq.{today}", "limit": 1},
+                timeout=15
+            )
+            existing_response.raise_for_status()
+            rows = existing_response.json()
+            state = rows[0] if rows else {"status": "unknown"}
+            if state.get("status") == "completed":
+                return {"status": "already_scanned", "scan_date": today, "signals": get_signals(authorization)["signals"]}
+            return {"status": state.get("status", "running"), "scan_date": today, "detail": "اسکن امروز قبلاً آغاز شده یا متوقف شده است؛ برای جلوگیری از مصرف تکراری اعتبار، دوباره اجرا نمی‌شود."}
+
+        result = test_scanner()
+        scan_status = "completed" if result.get("status") == "ok" else "failed"
+        scanned_count = int(result.get("total_scanned", 0) or 0)
+        requests.patch(
+            f"{supabase_url}/rest/v1/scan_runs",
+            headers={**headers, "Prefer": "return=minimal"},
+            params={"scan_date": f"eq.{today}"},
+            json={
+                "status": scan_status,
+                "completed_at": datetime.now(timezone.utc).isoformat() if scan_status == "completed" else None,
+                "scanned_count": scanned_count,
+                "error_detail": None if scan_status == "completed" else str(result.get("detail", result.get("status", "scan failed")))
+            },
+            timeout=15
+        ).raise_for_status()
+        result["scan_date"] = today
+        return result
+    except requests.RequestException as e:
+        raise HTTPException(status_code=503, detail=f"خطای ارتباط با پایگاه داده: {str(e)}")
+
+
 @app.get("/test-cache")
 def test_cache():
 
@@ -2062,44 +2162,3 @@ def evaluate_signals(token: str):
             "status": "error",
             "detail": str(e)
         }
-@app.get("/signals")
-def get_signals():
-    supabase_url = os.getenv("SUPABASE_URL", "").strip()
-    supabase_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
-
-    if not supabase_url or not supabase_key:
-        raise HTTPException(
-            status_code=500,
-            detail="تنظیمات Supabase ناقص است"
-        )
-
-    try:
-        response = requests.get(
-            f"{supabase_url}/rest/v1/signals",
-            headers={
-                "apikey": supabase_key,
-                "Authorization": f"Bearer {supabase_key}",
-                "Accept": "application/json"
-            },
-            params={
-                "select": "id,symbol,signal_type,signal_date,entry_price,score,reason,status,created_at",
-                "order": "signal_date.desc,score.desc",
-                "limit": 20
-            },
-            timeout=20
-        )
-
-        response.raise_for_status()
-        signals = response.json()
-
-        return {
-            "status": "ok",
-            "total": len(signals),
-            "signals": signals
-        }
-
-    except requests.RequestException:
-        raise HTTPException(
-            status_code=502,
-            detail="خطا در دریافت سیگنال‌ها از Supabase"
-        )
