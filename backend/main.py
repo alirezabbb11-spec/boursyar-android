@@ -1722,7 +1722,7 @@ def test_scanner(credit_check=None):
             item.get("symbol"): item
             for item in catalog
             if item.get("symbol") and item.get("slug")
-            and item.get("trading_state") == "trading"
+            # Trading activity is validated against today's market/watch rows below.
             and not item.get("fund_type")
             and item.get("is_primary_listing", True)
         }
