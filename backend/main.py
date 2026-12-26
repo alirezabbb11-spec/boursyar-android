@@ -1565,139 +1565,308 @@ SCANNER_STOCKS = [
     {"symbol": "شپدیس", "slug": "shapdis"},
     {"symbol": "وغدیر", "slug": "vghadir"}
 ]
-def test_scanner(credit_check=None):
 
-    # Reuse the caller's preflight result so one app-open scan checks
-    # the FundAI balance only once. Direct internal callers may omit it.
-    if credit_check is None:
-        credit_check = check_fundai_credits()
+def get_fundai_company_catalog():
+    """Free, paginated company catalogue; cached to keep requests low."""
+    def fetch_catalog():
+        api_key = os.getenv("FUNDAI_API_KEY", "").strip()
+        if not api_key:
+            raise Exception("FUNDAI_API_KEY تنظیم نشده است")
+        headers = {"Authorization": f"Bearer {api_key}"}
+        url = "https://fundai.ir/api/data/v1/companies/"
+        rows = []
+        cursor = None
+        while True:
+            params = {"limit": 1000}
+            if cursor:
+                params["cursor"] = cursor
+            response = requests.get(url, headers=headers, params=params, timeout=30)
+            response.raise_for_status()
+            payload = response.json()
+            rows.extend(payload.get("data") or [])
+            cursor = payload.get("next_cursor")
+            if not cursor:
+                break
+        if not rows:
+            raise Exception("فهرست نمادهای FundAI خالی است")
+        return rows
 
-    if credit_check["status"] != "ok":
+    rows, _ = get_cached_data("boursyar_company_catalog_v1", fetch_catalog, ttl=86400)
+    return rows
+
+
+def _market_candidate_rank(row):
+    value = max(0, number(row.get("value_rial")))
+    flow = abs(number(row.get("individual_net_flow_rial")))
+    power = row.get("individual_buyer_power")
+    power_strength = abs(number(power) - 1) if power is not None else 0
+    return 0.45 * math.log1p(value) + 0.45 * math.log1p(flow) + 0.10 * math.log1p(power_strength)
+
+
+def _analyze_market_candidate(stock, market_date, api_key):
+    symbol = stock["symbol"]
+    slug = stock["slug"]
+    headers = {"Authorization": f"Bearer {api_key}"}
+
+    def fetch_technical():
+        response = requests.get(
+            f"https://fundai.ir/api/data/v1/companies/{slug}/technical/",
+            headers=headers,
+            params={"limit": 1},
+            timeout=25
+        )
+        response.raise_for_status()
         return {
-            "status": "error",
-            "detail": "بررسی اعتبار FundAI ناموفق بود",
-            "credit_check": credit_check,
-            "total_scanned": 0
+            "payload": response.json(),
+            "credits_charged": number(response.headers.get("X-Credits-Charged", 0)),
+            "credits_remaining": response.headers.get("X-Credits-Remaining")
         }
 
-    if not credit_check["can_scan"]:
-        return {
-            "status": "blocked",
-            "detail": "اعتبار FundAI کافی نیست. اسکن انجام نشد.",
-            "credits": credit_check["credits"],
-            "total_scanned": 0
-        }
-
-    results = []
-    errors = []
-    skipped = []
-
-    total_scanned = 0
-
-    for stock in SCANNER_STOCKS[:5]:
-
-        symbol = stock["symbol"]
-        slug = stock["slug"]
-
-        try:
-
-            if was_stock_analyzed_today(symbol):
-                skipped.append(symbol)
-                continue
-
-        except Exception as e:
-            return {
-                "status": "blocked",
-                "detail": "ارتباط با Supabase برقرار نشد. اسکن متوقف شد.",
-                "error": str(e),
-                "total_scanned": total_scanned
-            }
-
-        total_scanned += 1
-
-        try:
-
-            result = analyze_stock(
-                symbol,
-                slug
-            )
-
-            if not result:
-                errors.append({
-                    "symbol": symbol,
-                    "detail": "داده خالی است"
-                })
-                continue
-
-            marked = mark_stock_analyzed_today(symbol)
-
-            if not marked:
-                return {
-                    "status": "blocked",
-                    "detail": "ثبت تحلیل روزانه در Supabase ناموفق بود. اسکن متوقف شد.",
-                    "symbol": symbol,
-                    "total_scanned": total_scanned
-                }
-
-            result["daily_analysis_saved"] = True
-
-            results.append(result)
-
-        except Exception as e:
-            errors.append({
-                "symbol": symbol,
-                "detail": str(e)
-            })
-
-    candidates = [
-        item for item in results
-        if item.get("signal_type") in ("buy", "sell")
-        and item.get("signal_date")
-        and item.get("entry_price")
-    ]
-
-    candidates.sort(
-        key=lambda x: x["total_score"],
-        reverse=True
+    technical_result, technical_cached = get_cached_data(
+        f"{slug}_technical_market_{market_date}",
+        fetch_technical,
+        ttl=86400
     )
+    technical_rows = (technical_result.get("payload") or {}).get("data") or []
+    if not technical_rows:
+        return None
+    technical = technical_rows[0]
+    if technical.get("date") != market_date:
+        return None
 
-    top_signals = candidates[:2]
+    price = {
+        "date": stock.get("date"),
+        "date_jalali": stock.get("date_jalali"),
+        "close_rial": stock.get("close_price_rial"),
+        "last_rial": stock.get("last_price_rial"),
+        "individual_net_flow_rial": stock.get("individual_net_flow_rial"),
+        "individual_buyer_power": stock.get("individual_buyer_power")
+    }
+    signal_result = determine_signal_type(price, technical)
+    signal_type = signal_result["signal_type"]
+    technical_score = signal_result["technical_score"]
+    reasons = list(signal_result["technical_reasons"])
+    net_flow = price.get("individual_net_flow_rial")
+    buyer_power = price.get("individual_buyer_power")
+    money_flow_score = 0
 
-    saved_signals = []
-
-    for item in top_signals:
-
-        save_result = save_signal_to_supabase({
-            "symbol": item["symbol"],
-            "signal_type": item["signal_type"],
-            "signal_date": item["signal_date"],
-            "entry_price": item["entry_price"],
-            "score": item["total_score"],
-            "reason": item["reasons"],
-            "status": "pending"
-        })
-
-        saved_signals.append({
-            "symbol": item["symbol"],
-            "signal_type": item["signal_type"],
-            "score": item["total_score"],
-            "save_result": save_result
-        })
+    if signal_type == "buy":
+        if net_flow is None or net_flow <= 0:
+            signal_type = None
+        else:
+            money_flow_score += 3
+            reasons.append("ورود پول حقیقی")
+            if buyer_power is not None and buyer_power > 1:
+                money_flow_score += 2
+                reasons.append("قدرت خریدار حقیقی بیشتر از فروشنده")
+    elif signal_type == "sell":
+        if net_flow is None or net_flow >= 0:
+            signal_type = None
+        else:
+            money_flow_score += 3
+            reasons.append("خروج پول حقیقی")
+            if buyer_power is not None and buyer_power < 1:
+                money_flow_score += 2
+                reasons.append("قدرت فروشنده حقیقی بیشتر از خریدار")
 
     return {
-        "status": "error" if errors else "ok",
-        "credits_before_scan": credit_check["credits"],
-        "total_scanned": total_scanned,
-        "total_skipped": len(skipped),
-        "skipped_symbols": skipped,
-        "total_results": len(results),
-        "total_candidates": len(candidates),
-        "selected_count": len(top_signals),
-        "total_errors": len(errors),
-        "selected_signals": top_signals,
-        "saved_signals": saved_signals,
-        "errors": errors
+        "symbol": symbol,
+        "slug": slug,
+        "date": price.get("date_jalali"),
+        "signal_date": market_date,
+        "signal_type": signal_type,
+        "total_score": technical_score + money_flow_score,
+        "technical_score": technical_score,
+        "money_flow_score": money_flow_score,
+        "individual_net_flow_rial": net_flow,
+        "individual_buyer_power": buyer_power,
+        "technical_cached": technical_cached,
+        "technical_credits_charged": technical_result.get("credits_charged", 0),
+        "entry_price": price.get("close_rial") or price.get("last_rial"),
+        "signal_save_result": None,
+        "reasons": reasons
     }
+
+
+def test_scanner(credit_check=None):
+    if os.getenv("BOURSYAR_FULL_MARKET_SCAN_ENABLED", "false").strip().lower() != "true":
+        return {
+            "status": "blocked",
+            "detail": "اسکن کل بازار هنوز فعال نشده است؛ برای جلوگیری از هزینه ناخواسته هیچ درخواست پولی ارسال نشد.",
+            "total_scanned": 0
+        }
+
+    if credit_check is None:
+        credit_check = check_fundai_credits()
+    if credit_check.get("status") != "ok":
+        return {"status": "error", "detail": "بررسی اعتبار FundAI ناموفق بود", "credit_check": credit_check, "total_scanned": 0}
+
+    minimum_credits = int(os.getenv("BOURSYAR_MIN_SCAN_CREDITS", "115"))
+    available_credits = int(credit_check.get("credits", 0) or 0)
+    if available_credits < minimum_credits:
+        return {
+            "status": "blocked",
+            "detail": "اعتبار برای اسکن کامل و ذخیره حاشیه امن کافی نیست؛ هیچ درخواست پولی ارسال نشد.",
+            "credits": available_credits,
+            "minimum_required": minimum_credits,
+            "total_scanned": 0
+        }
+
+    api_key = os.getenv("FUNDAI_API_KEY", "").strip()
+    if not api_key:
+        return {"status": "error", "detail": "کلید FundAI در سرور تنظیم نشده است.", "total_scanned": 0}
+
+    try:
+        catalog = get_fundai_company_catalog()
+        companies = {
+            item.get("symbol"): item
+            for item in catalog
+            if item.get("symbol") and item.get("slug")
+            and item.get("trading_state") == "trading"
+            and not item.get("fund_type")
+            and item.get("is_primary_listing", True)
+        }
+
+        market_response = requests.get(
+            "https://fundai.ir/api/data/v1/market/watch/",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=40
+        )
+        market_response.raise_for_status()
+        market_payload = market_response.json()
+        market_rows = market_payload.get("data") or []
+        market_meta = market_payload.get("meta") or {}
+        market_charged = number(market_response.headers.get("X-Credits-Charged", 0))
+        remaining_after_market = market_response.headers.get("X-Credits-Remaining")
+        market_date = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+
+        if not market_rows or not any(row.get("date") == market_date for row in market_rows):
+            return {
+                "status": "blocked",
+                "detail": "داده معاملاتی مربوط به امروز در دیده‌بان کل بازار موجود نیست؛ سیگنال قدیمی تولید نشد.",
+                "market_date": market_meta.get("date"),
+                "total_scanned": 0,
+                "market_credits_charged": market_charged
+            }
+
+        candidates = []
+        for row in market_rows:
+            symbol = row.get("symbol")
+            company = companies.get(symbol)
+            if (
+                row.get("group") != "stock"
+                or row.get("date") != market_date
+                or number(row.get("volume")) <= 0
+                or number(row.get("value_rial")) <= 0
+                or row.get("individual_net_flow_rial") is None
+                or not company
+            ):
+                continue
+            candidates.append({**row, "symbol": symbol, "slug": company["slug"]})
+
+        candidates.sort(key=_market_candidate_rank, reverse=True)
+        shortlist = candidates[:10]
+        if not shortlist:
+            return {
+                "status": "blocked",
+                "detail": "هیچ سهم واجد شرایط با معامله امروز پیدا نشد.",
+                "market_date": market_date,
+                "market_symbols": len(market_rows),
+                "eligible_stocks": 0,
+                "total_scanned": 0,
+                "market_credits_charged": market_charged
+            }
+
+        if market_charged > 100 or (
+            remaining_after_market is not None
+            and int(remaining_after_market) < len(shortlist)
+        ):
+            return {
+                "status": "blocked",
+                "detail": "هزینه یا مانده اعتبار بازار با سقف امن سازگار نیست؛ تحلیل تکنیکال شروع نشد.",
+                "market_credits_charged": market_charged,
+                "credits_remaining": remaining_after_market,
+                "technical_requests_planned": len(shortlist),
+                "total_scanned": 0
+            }
+
+        results = []
+        errors = []
+        skipped = []
+        technical_credits = 0
+
+        for stock in shortlist:
+            symbol = stock["symbol"]
+            try:
+                if was_stock_analyzed_today(symbol):
+                    skipped.append(symbol)
+                    continue
+                result = _analyze_market_candidate(stock, market_date, api_key)
+                if not result:
+                    errors.append({"symbol": symbol, "detail": "داده تکنیکال امروز موجود نیست"})
+                    continue
+                technical_credits += number(result.get("technical_credits_charged", 0))
+                if not mark_stock_analyzed_today(symbol):
+                    return {
+                        "status": "blocked",
+                        "detail": "ثبت تحلیل روزانه در Supabase ناموفق بود؛ اسکن متوقف شد.",
+                        "symbol": symbol,
+                        "total_scanned": len(results),
+                        "market_credits_charged": market_charged,
+                        "technical_credits_charged": technical_credits
+                    }
+                result["daily_analysis_saved"] = True
+                results.append(result)
+            except Exception as e:
+                errors.append({"symbol": symbol, "detail": str(e)})
+
+        signal_candidates = [
+            item for item in results
+            if item.get("signal_type") in ("buy", "sell")
+            and item.get("signal_date") and item.get("entry_price")
+        ]
+        signal_candidates.sort(key=lambda item: item["total_score"], reverse=True)
+        top_signals = signal_candidates[:2]
+        saved_signals = []
+
+        for item in top_signals:
+            save_result = save_signal_to_supabase({
+                "symbol": item["symbol"],
+                "signal_type": item["signal_type"],
+                "signal_date": item["signal_date"],
+                "entry_price": item["entry_price"],
+                "score": item["total_score"],
+                "reason": item["reasons"],
+                "status": "pending"
+            })
+            item["signal_save_result"] = save_result
+            saved_signals.append({
+                "symbol": item["symbol"],
+                "signal_type": item["signal_type"],
+                "score": item["total_score"],
+                "save_result": save_result
+            })
+
+        return {
+            "status": "error" if errors else "ok",
+            "market_date": market_date,
+            "market_symbols": len(market_rows),
+            "eligible_stocks": len(candidates),
+            "shortlist_size": len(shortlist),
+            "total_scanned": len(results),
+            "total_skipped": len(skipped),
+            "skipped_symbols": skipped,
+            "total_candidates": len(signal_candidates),
+            "selected_count": len(top_signals),
+            "selected_signals": top_signals,
+            "saved_signals": saved_signals,
+            "market_credits_charged": market_charged,
+            "technical_credits_charged": technical_credits,
+            "credits_before_scan": available_credits,
+            "errors": errors
+        }
+    except Exception as e:
+        return {"status": "error", "detail": f"خطا در اسکن کل بازار: {str(e)}", "total_scanned": 0}
 
 def _make_app_token(expiry):
     secret = os.getenv("EVALUATION_SECRET", "").strip()
@@ -1757,6 +1926,21 @@ def scan_on_open(authorization: str = Header(default="")):
             "status": "blocked",
             "detail": "اعتبار FundAI کافی نیست؛ اسکن انجام نشد و قفل روزانه ثبت نشد.",
             "credits": credit_check.get("credits", 0)
+        }
+
+    if os.getenv("BOURSYAR_FULL_MARKET_SCAN_ENABLED", "false").strip().lower() != "true":
+        return {
+            "status": "blocked",
+            "detail": "نسخه اسکن کل بازار هنوز فعال نشده است؛ هیچ اعتبار پولی مصرف نشد و قفل روزانه ثبت نشد."
+        }
+
+    minimum_credits = int(os.getenv("BOURSYAR_MIN_SCAN_CREDITS", "115"))
+    if int(credit_check.get("credits", 0) or 0) < minimum_credits:
+        return {
+            "status": "blocked",
+            "detail": "اعتبار کافی برای اسکن کامل با حاشیه امن وجود ندارد؛ هیچ درخواست پولی ارسال نشد و قفل روزانه ثبت نشد.",
+            "credits": credit_check.get("credits", 0),
+            "minimum_required": minimum_credits
         }
 
     today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
@@ -2070,8 +2254,9 @@ def evaluate_signals(token: str):
         signals = response.json()
 
         stock_slugs = {
-            stock["symbol"]: stock["slug"]
-            for stock in SCANNER_STOCKS
+            item.get("symbol"): item.get("slug")
+            for item in get_fundai_company_catalog()
+            if item.get("symbol") and item.get("slug") and not item.get("fund_type")
         }
 
         results = []
