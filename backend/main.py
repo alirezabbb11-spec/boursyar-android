@@ -1121,7 +1121,81 @@ def test_score_foulad():
             "detail": str(e)
         }
 
+def get_supabase_cache(cache_key, ttl=900):
 
+    supabase_url = os.getenv("SUPABASE_URL")
+    secret_key = os.getenv("SUPABASE_SECRET_KEY")
+
+    if not supabase_url or not secret_key:
+        return None
+
+    try:
+        response = requests.get(
+            f"{supabase_url}/rest/v1/fundai_cache",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}"
+            },
+            params={
+                "select": "cache_data,fetched_at",
+                "cache_key": f"eq.{cache_key}",
+                "limit": 1
+            },
+            timeout=10
+        )
+
+        response.raise_for_status()
+        rows = response.json()
+
+        if not rows:
+            return None
+
+        fetched_at = datetime.fromisoformat(
+            rows[0]["fetched_at"].replace("Z", "+00:00")
+        ).timestamp()
+
+        if time.time() - fetched_at >= ttl:
+            return None
+
+        return rows[0]["cache_data"]
+
+    except Exception:
+        return None
+
+
+def save_supabase_cache(cache_key, data):
+
+    supabase_url = os.getenv("SUPABASE_URL")
+    secret_key = os.getenv("SUPABASE_SECRET_KEY")
+
+    if not supabase_url or not secret_key:
+        return False
+
+    try:
+        response = requests.post(
+            f"{supabase_url}/rest/v1/fundai_cache",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=merge-duplicates,return=minimal"
+            },
+            params={
+                "on_conflict": "cache_key"
+            },
+            json={
+                "cache_key": cache_key,
+                "cache_data": data,
+                "fetched_at": datetime.now().astimezone().isoformat()
+            },
+            timeout=10
+        )
+
+        response.raise_for_status()
+        return True
+
+    except Exception:
+        return False
 def get_cached_data(cache_key, fetch_function, ttl=900):
 
     now = time.time()
