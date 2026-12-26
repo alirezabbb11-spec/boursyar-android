@@ -887,6 +887,45 @@ def calculate_technical_score(price, technical):
         "technical_score": score,
         "technical_reasons": reasons
     }
+    def calculate_sell_score(price, technical):
+
+    score = 0
+    reasons = []
+
+    close = price.get("close_rial") or 0
+
+    rsi = technical.get("rsi_14") or 0
+    macd_hist = technical.get("macd_histogram_rial") or 0
+    sma20 = technical.get("sma_20_rial") or 0
+    ema20 = technical.get("ema_20_rial") or 0
+    adx = technical.get("adx_14") or 0
+    plus_di = technical.get("plus_di_14") or 0
+    minus_di = technical.get("minus_di_14") or 0
+
+    if 0 < sma20 and close < sma20:
+        score += 2
+        reasons.append("قیمت پایین‌تر از SMA20")
+
+    if 0 < ema20 and close < ema20:
+        score += 2
+        reasons.append("قیمت پایین‌تر از EMA20")
+
+    if 0 < rsi < 50:
+        score += 2
+        reasons.append("ضعف RSI")
+
+    if macd_hist < 0:
+        score += 2
+        reasons.append("هیستوگرام MACD منفی")
+
+    if adx > 25 and minus_di > plus_di:
+        score += 2
+        reasons.append("روند نزولی قدرتمند")
+
+    return {
+        "sell_score": score,
+        "sell_reasons": reasons
+    }
 def calculate_money_flow_score(price):
 
     score = 0
