@@ -75,7 +75,7 @@ class MainActivity : Activity() {
                 if (scanStatus == "running") runOnUiThread {
                     status.text = "اسکن امروز در حال انجام است؛ از اجرای تکراری خودداری شد."
                 }
-                loadSignals(token, scanStatus, scanDetail)
+                loadSignals(token, scanStatus, scanDetail, scan)
             } catch (e: Exception) {
                 runOnUiThread {
                     refresh.isEnabled = true
@@ -143,7 +143,7 @@ class MainActivity : Activity() {
         return JSONObject(text)
     }
 
-    private fun loadSignals(token: String, scanStatus: String, scanDetail: String) {
+    private fun loadSignals(token: String, scanStatus: String, scanDetail: String, scan: JSONObject) {
         try {
             val json = requestJson("/signals", "GET", token, null)
             val rows = json.optJSONArray("signals") ?: JSONArray()
