@@ -1307,12 +1307,14 @@ def analyze_stock(symbol, slug):
 
     price_result, price_cached = get_cached_data(
         f"{slug}_price_adjusted",
-        fetch_price
+        fetch_price,
+        ttl=3600
     )
 
     technical_result, technical_cached = get_cached_data(
         f"{slug}_technical_adjusted",
-        fetch_technical
+        fetch_technical,
+        ttl=21600
     )
 
     price_data = price_result.get("data", {}).get("data") or []
