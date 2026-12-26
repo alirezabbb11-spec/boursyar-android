@@ -275,7 +275,6 @@ def test_fundai_company(symbol: str = "فولاد"):
             "status": "error",
             "detail": str(e)
         }
-@app.get("/test-fundai-price")
 def test_fundai_price():
     try:
         api_key = os.getenv("FUNDAI_API_KEY")
@@ -1050,7 +1049,6 @@ def calculate_total_score(price, technical):
         )
     }
 
-@app.get("/test-score-foulad")
 def test_score_foulad():
 
     try:
@@ -1757,7 +1755,7 @@ def scan_on_open(authorization: str = Header(default="")):
             rows = existing_response.json()
             state = rows[0] if rows else {"status": "unknown"}
             if state.get("status") == "completed":
-                return {"status": "already_scanned", "scan_date": today, "signals": get_signals()["signals"]}
+                return {"status": "already_scanned", "scan_date": today, "signals": get_signals(authorization)["signals"]}
             return {"status": state.get("status", "running"), "scan_date": today, "detail": "اسکن امروز قبلاً آغاز شده یا متوقف شده است؛ برای جلوگیری از مصرف تکراری اعتبار، دوباره اجرا نمی‌شود."}
 
         result = test_scanner()
