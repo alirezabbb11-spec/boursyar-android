@@ -1525,7 +1525,6 @@ SCANNER_STOCKS = [
     {"symbol": "شپدیس", "slug": "shapdis"},
     {"symbol": "وغدیر", "slug": "vghadir"}
 ]
-
 @app.get("/test-scanner")
 def test_scanner():
 
@@ -1549,29 +1548,45 @@ def test_scanner():
 
     results = []
     errors = []
+    skipped = []
+
     total_scanned = 0
 
     for stock in SCANNER_STOCKS[:5]:
 
+        symbol = stock["symbol"]
+        slug = stock["slug"]
+
         try:
+
+            if was_stock_analyzed_today(symbol):
+                skipped.append(symbol)
+                continue
+
             total_scanned += 1
 
             result = analyze_stock(
-                stock["symbol"],
-                stock["slug"]
+                symbol,
+                slug
             )
 
             if result:
+
+                marked = mark_stock_analyzed_today(symbol)
+
+                result["daily_analysis_saved"] = marked
+
                 results.append(result)
+
             else:
                 errors.append({
-                    "symbol": stock["symbol"],
+                    "symbol": symbol,
                     "detail": "داده خالی است"
                 })
 
         except Exception as e:
             errors.append({
-                "symbol": stock["symbol"],
+                "symbol": symbol,
                 "detail": str(e)
             })
 
@@ -1614,6 +1629,8 @@ def test_scanner():
         "status": "ok",
         "credits_before_scan": credit_check["credits"],
         "total_scanned": total_scanned,
+        "total_skipped": len(skipped),
+        "skipped_symbols": skipped,
         "total_results": len(results),
         "total_candidates": len(candidates),
         "selected_count": len(top_signals),
