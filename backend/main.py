@@ -1594,7 +1594,7 @@ def test_cache():
         "loaded_data": loaded,
         "match": loaded == test_data
     }
-   @app.get("/test-cache-read")
+@app.get("/test-cache-read")
 def test_cache_read():
 
     test_key = "boursyar_cache_test"
