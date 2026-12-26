@@ -1853,7 +1853,27 @@ def test_scanner(credit_check=None):
             and item.get("signal_date") and item.get("entry_price")
         ]
         signal_candidates.sort(key=lambda item: item["total_score"], reverse=True)
-        top_signals = signal_candidates[:2]
+
+        # Enforce the maximum of two buy/sell signals across the entire
+        # Tehran trading date, including safe retries after partial failures.
+        daily_signal_response = requests.get(
+            f"{os.getenv('SUPABASE_URL', '').strip()}/rest/v1/signals",
+            headers={
+                "apikey": os.getenv("SUPABASE_SECRET_KEY", "").strip(),
+                "Authorization": f"Bearer {os.getenv('SUPABASE_SECRET_KEY', '').strip()}"
+            },
+            params={
+                "select": "symbol,signal_type",
+                "signal_date": f"eq.{market_date}",
+                "signal_type": "in.(buy,sell)",
+                "limit": 10
+            },
+            timeout=15
+        )
+        daily_signal_response.raise_for_status()
+        existing_daily_signals = daily_signal_response.json()
+        remaining_signal_slots = max(0, 2 - len(existing_daily_signals))
+        top_signals = signal_candidates[:remaining_signal_slots]
         saved_signals = []
 
         for item in top_signals:
