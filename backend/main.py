@@ -1129,7 +1129,7 @@ def get_supabase_cache(cache_key, ttl=900):
     secret_key = os.getenv("SUPABASE_SECRET_KEY")
 
     if not supabase_url or not secret_key:
-        return None
+        raise Exception("تنظیمات Supabase برای Cache موجود نیست")
 
     try:
         response = requests.get(
@@ -1161,8 +1161,8 @@ def get_supabase_cache(cache_key, ttl=900):
 
         return rows[0]["cache_data"]
 
-    except Exception:
-        return None
+    except Exception as e:
+        raise Exception(f"خواندن Cache از Supabase ناموفق بود: {str(e)}")
 
 
 def save_supabase_cache(cache_key, data):
