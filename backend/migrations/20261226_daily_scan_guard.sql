@@ -5,9 +5,9 @@ create table if not exists public.scan_runs (
     scan_date date primary key,
     status text not null check (status in ('running', 'completed', 'failed')),
     started_at timestamptz not null default now(),
-    finished_at timestamptz,
+    completed_at timestamptz,
     scanned_count integer not null default 0,
-    error_summary text
+    error_detail text
 );
 
 alter table public.scan_runs enable row level security;
