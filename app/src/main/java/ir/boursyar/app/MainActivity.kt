@@ -153,12 +153,18 @@ class MainActivity : Activity() {
                     "already_scanned" -> "اسکن امروز قبلاً انجام شده؛ اعتبار جدیدی مصرف نشد. سیگنال‌ها: " + rows.length()
                     "ok" -> "بررسی امروز انجام شد. سیگنال‌های ذخیره‌شده: " + rows.length()
                     "running" -> "اسکن امروز در حال انجام است. سیگنال‌های قبلی: " + rows.length()
-                    "blocked" -> "اسکن انجام نشد؛ برای جزئیات وضعیت زیر را بخوانید."
+                    "blocked" -> "اسکن جدید امروز انجام نشد. موارد زیر سوابق ذخیره‌شده‌اند و سیگنال جدید امروز محسوب نمی‌شوند."
                     "error", "failed" -> "در اجرای اسکن خطا رخ داد؛ جزئیات در پایین آمده است."
                     else -> "سیگنال‌های ذخیره‌شده: " + rows.length()
                 }
                 content.removeAllViews()
-                if ((scanStatus == "blocked" || scanStatus == "error" || scanStatus == "failed") && scanDetail.isNotBlank()) {
+                if (scanStatus == "blocked") {
+                    addCard(
+                        "وضعیت اسکن امروز",
+                        (if (scanDetail.isNotBlank()) scanDetail else "اسکن امروز انجام نشد.") +
+                        "\n\nسیگنال‌های پایین فقط سوابق ذخیره‌شده هستند و تا تأیید موفق اسکن امروز، پیشنهاد امروز محسوب نمی‌شوند."
+                    )
+                } else if ((scanStatus == "error" || scanStatus == "failed") && scanDetail.isNotBlank()) {
                     addCard("وضعیت اسکن", scanDetail)
                 }
                 if (rows.length() == 0) addCard("سیگنالی یافت نشد", "در آخرین بررسی، سیگنال معتبری ذخیره نشده است.")
@@ -172,8 +178,9 @@ class MainActivity : Activity() {
                     val signalStatus = when (r.optString("status")) {
                         "pending" -> "در انتظار ارزیابی"; "completed" -> "ارزیابی تکمیل شده"; else -> r.optString("status")
                     }
+                    val headingPrefix = if (scanStatus == "blocked") "سابقه ذخیره‌شده | " else ""
                     addCard(
-                        r.optString("symbol") + " - " + signalType,
+                        headingPrefix + r.optString("symbol") + " - " + signalType,
                         "تاریخ: " + r.optString("signal_date") +
                         "\nقیمت ورود: " + r.optLong("entry_price") + " ریال" +
                         "\nامتیاز: " + r.optInt("score") + "/15" +
