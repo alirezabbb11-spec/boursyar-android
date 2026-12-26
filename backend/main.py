@@ -1265,7 +1265,6 @@ def test_scanner_list():
         "total_symbols": len(stocks)
     }
 
-
 def analyze_stock(symbol, slug):
 
     api_key = os.getenv("FUNDAI_API_KEY")
@@ -1391,10 +1390,6 @@ def analyze_stock(symbol, slug):
         "signal_save_result": None,
         "reasons": reasons
     }
-
-
-
-
 @app.get("/test-scanner-slugs")
 def test_scanner_slugs():
 
