@@ -2022,10 +2022,41 @@ def scan_on_open(authorization: str = Header(default="")):
     if credit_check.get("status") != "ok":
         return {"status": "error", "detail": "بررسی اعتبار FundAI ناموفق بود؛ اسکن انجام نشد."}
     if not credit_check.get("can_scan"):
+        # The company catalogue is a free FundAI endpoint. Use it only to
+        # estimate a safe budget; never call a paid endpoint when credits are zero.
+        estimate = {}
+        try:
+            catalog = get_fundai_company_catalog()
+            catalogue_count = len(catalog)
+            estimated_market_cost = max(
+                25,
+                math.ceil(min(catalogue_count, 2000) * 0.5 * 1.15)
+            )
+            technical_target = min(
+                50,
+                sum(
+                    1 for item in catalog
+                    if item.get("symbol")
+                    and item.get("slug")
+                    and not item.get("fund_type")
+                    and item.get("is_primary_listing", True)
+                )
+            )
+            reserve = max(0, int(os.getenv("BOURSYAR_TECHNICAL_CREDIT_RESERVE", "5")))
+            estimate = {
+                "catalog_symbols": catalogue_count,
+                "estimated_market_watch_credits": estimated_market_cost,
+                "estimated_technical_credits_for_shortlist": technical_target,
+                "technical_reserve": reserve,
+                "estimated_minimum_for_50_or_fewer_analyses": estimated_market_cost + technical_target + reserve
+            }
+        except Exception:
+            estimate = {"estimate_available": False}
         return {
             "status": "blocked",
-            "detail": "اعتبار FundAI کافی نیست؛ اسکن انجام نشد و قفل روزانه ثبت نشد.",
-            "credits": credit_check.get("credits", 0)
+            "detail": "اعتبار FundAI صفر یا ناکافی است؛ هیچ درخواست پولی ارسال نشد و قفل روزانه ثبت نشد.",
+            "credits": credit_check.get("credits", 0),
+            **estimate
         }
 
     if os.getenv("BOURSYAR_FULL_MARKET_SCAN_ENABLED", "false").strip().lower() != "true":
