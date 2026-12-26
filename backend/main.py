@@ -1611,7 +1611,8 @@ def _get_daily_market_watch_snapshot(market_date, api_key):
     response.raise_for_status()
     snapshot = {
         "payload": response.json(),
-        "original_credits_charged": number(response.headers.get("X-Credits-Charged", 0))
+        "original_credits_charged": number(response.headers.get("X-Credits-Charged", 0)),
+        "credits_remaining": response.headers.get("X-Credits-Remaining")
     }
     # Do not silently proceed if the paid snapshot cannot be persisted:
     # otherwise a retry after a restart could pay for the same market data again.
@@ -1736,15 +1737,15 @@ def test_scanner(credit_check=None):
     market_date = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
     available_credits = int(credit_check.get("credits", 0) or 0)
     retry_snapshot_exists = _has_daily_market_watch_snapshot(market_date)
-    retry_minimum = max(1, int(os.getenv("BOURSYAR_TECHNICAL_CREDIT_RESERVE", "5")) + 1)
-    minimum_credits = retry_minimum if retry_snapshot_exists else int(os.getenv("BOURSYAR_MIN_SCAN_CREDITS", "115"))
-    if available_credits < minimum_credits:
+    technical_reserve = max(0, int(os.getenv("BOURSYAR_TECHNICAL_CREDIT_RESERVE", "5")))
+    retry_minimum = technical_reserve + 1
+    if retry_snapshot_exists and available_credits < retry_minimum:
         return {
             "status": "blocked",
-            "detail": "اعتبار برای شروع اسکن یا ادامه امن اسکن نیمه‌تمام کافی نیست؛ هیچ درخواست پولی ارسال نشد.",
+            "detail": "اعتبار برای ادامه امن اسکن نیمه‌تمام کافی نیست؛ هیچ درخواست پولی ارسال نشد.",
             "credits": available_credits,
-            "minimum_required": minimum_credits,
-            "market_snapshot_cached": retry_snapshot_exists,
+            "minimum_required": retry_minimum,
+            "market_snapshot_cached": True,
             "total_scanned": 0
         }
 
@@ -1763,13 +1764,46 @@ def test_scanner(credit_check=None):
             and item.get("is_primary_listing", True)
         }
 
+        # FundAI charges market/watch by returned symbol count (0.5 credit
+        # per symbol, with a 25-credit minimum). Estimate conservatively from
+        # the complete free catalogue BEFORE making the paid market-wide call.
+        if not retry_snapshot_exists:
+            estimated_market_rows = min(len(catalog), 2000)
+            estimated_market_cost = max(25, math.ceil(estimated_market_rows * 0.5 * 1.15))
+            minimum_credits = estimated_market_cost + technical_reserve + 1
+            if available_credits < minimum_credits:
+                return {
+                    "status": "blocked",
+                    "detail": "اعتبار برای دریافت امن تصویر کل بازار و حداقل یک تحلیل تکنیکال کافی نیست؛ هیچ درخواست پولی ارسال نشد.",
+                    "credits": available_credits,
+                    "catalog_symbols": len(catalog),
+                    "estimated_market_cost_with_buffer": estimated_market_cost,
+                    "technical_reserve": technical_reserve,
+                    "minimum_required": minimum_credits,
+                    "market_snapshot_cached": False,
+                    "total_scanned": 0
+                }
+
         market_snapshot, market_snapshot_cached = _get_daily_market_watch_snapshot(market_date, api_key)
         market_payload = market_snapshot.get("payload") or {}
         market_rows = market_payload.get("data") or []
         market_meta = market_payload.get("meta") or {}
         # Cached snapshots cost zero on this attempt; original charge is for audit only.
         market_charged = 0 if market_snapshot_cached else number(market_snapshot.get("original_credits_charged", 0))
-        remaining_after_market = None
+        if market_snapshot_cached:
+            remaining_after_market = available_credits
+        else:
+            header_remaining = market_snapshot.get("credits_remaining")
+            remaining_after_market = number(header_remaining) if header_remaining not in (None, "") else max(0, available_credits - market_charged)
+        if remaining_after_market < technical_reserve + 1:
+            return {
+                "status": "blocked",
+                "detail": "پس از دریافت دیده‌بان بازار، اعتبار کافی برای حداقل یک تحلیل تکنیکال و ذخیره امن باقی نماند.",
+                "market_credits_charged": market_charged,
+                "credits_remaining": remaining_after_market,
+                "technical_reserve": technical_reserve,
+                "total_scanned": 0
+            }
 
         if not market_rows or not any(row.get("date") == market_date for row in market_rows):
             return {
@@ -1797,9 +1831,8 @@ def test_scanner(credit_check=None):
             candidates.append({**row, "symbol": symbol, "slug": company["slug"]})
 
         candidates.sort(key=_market_candidate_rank, reverse=True)
-        technical_reserve = max(0, int(os.getenv("BOURSYAR_TECHNICAL_CREDIT_RESERVE", "5")))
         technical_cap = min(50, max(1, int(os.getenv("BOURSYAR_MAX_TECHNICAL_PER_SCAN", "50"))))
-        technical_budget = max(0, available_credits - market_charged - technical_reserve)
+        technical_budget = max(0, int(remaining_after_market) - technical_reserve)
         shortlist_size = min(len(candidates), technical_cap, technical_budget)
         shortlist = candidates[:shortlist_size]
         if not shortlist:
@@ -1814,10 +1847,10 @@ def test_scanner(credit_check=None):
                 "market_snapshot_cached": market_snapshot_cached
             }
 
-        if market_charged > 100 or technical_budget < len(shortlist):
+        if technical_budget < len(shortlist):
             return {
                 "status": "blocked",
-                "detail": "هزینه یا مانده اعتبار بازار با سقف امن سازگار نیست؛ تحلیل تکنیکال شروع نشد.",
+                "detail": "مانده اعتبار برای تعداد تحلیل‌های برنامه‌ریزی‌شده کافی نیست؛ تحلیل تکنیکال شروع نشد.",
                 "market_credits_charged": market_charged,
                 "credits_remaining": remaining_after_market,
                 "technical_requests_planned": len(shortlist),
@@ -2002,17 +2035,9 @@ def scan_on_open(authorization: str = Header(default="")):
         }
 
     today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
-    retry_snapshot_exists = _has_daily_market_watch_snapshot(today)
-    retry_minimum = max(1, int(os.getenv("BOURSYAR_TECHNICAL_CREDIT_RESERVE", "5")) + 1)
-    minimum_credits = retry_minimum if retry_snapshot_exists else int(os.getenv("BOURSYAR_MIN_SCAN_CREDITS", "115"))
-    if int(credit_check.get("credits", 0) or 0) < minimum_credits:
-        return {
-            "status": "blocked",
-            "detail": "اعتبار برای شروع اسکن یا ادامه امن اسکن نیمه‌تمام کافی نیست؛ قفل روزانه ثبت نشد.",
-            "credits": credit_check.get("credits", 0),
-            "minimum_required": minimum_credits,
-            "market_snapshot_cached": retry_snapshot_exists
-        }
+    # Detailed preflight happens inside test_scanner after the free catalogue
+    # is loaded, so a fresh full-market request is never sent on an estimate
+    # based on a fixed, potentially unsafe credit threshold.
 
     headers = {
         "apikey": secret_key,
