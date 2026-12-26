@@ -204,6 +204,46 @@ def test_fundai_api():
             "status": "error",
             "detail": str(e)
         }
+        def check_fundai_credits():
+
+    api_key = os.getenv("FUNDAI_API_KEY")
+
+    if not api_key:
+        return {
+            "status": "error",
+            "credits": 0,
+            "can_scan": False,
+            "detail": "API key not found"
+        }
+
+    try:
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/me/",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            timeout=20
+        )
+
+        response.raise_for_status()
+
+        result = response.json()
+        account = result.get("data", {})
+        credits = account.get("credits", 0)
+
+        return {
+            "status": "ok",
+            "credits": credits,
+            "can_scan": credits > 0
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "credits": 0,
+            "can_scan": False,
+            "detail": str(e)
+        }
 @app.get("/test-fundai-company")
 def test_fundai_company(symbol: str = "فولاد"):
     try:
