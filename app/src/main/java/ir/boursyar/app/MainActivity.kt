@@ -159,9 +159,18 @@ class MainActivity : Activity() {
                 }
                 content.removeAllViews()
                 if (scanStatus == "blocked") {
+                    val estimateText = if (scan.has("estimated_market_watch_credits")) {
+                        "\n\nبرآورد هزینه اسکن گسترده:" +
+                        "\nدیده‌بان کل بازار: حدود " + scan.optInt("estimated_market_watch_credits") + " اعتبار" +
+                        "\nتحلیل تکنیکال فهرست منتخب: حدود " + scan.optInt("estimated_technical_credits_for_shortlist") + " اعتبار" +
+                        "\nذخیره احتیاطی: " + scan.optInt("technical_reserve") + " اعتبار" +
+                        "\nحداقل برآورد برای این اسکن: " + scan.optInt("estimated_minimum_for_50_or_fewer_analyses") + " اعتبار" +
+                        "\nاین عدد تخمینی و محافظه‌کارانه است؛ تا کافی‌بودن اعتبار هیچ درخواست پولی ارسال نمی‌شود."
+                    } else ""
                     addCard(
                         "وضعیت اسکن امروز",
                         (if (scanDetail.isNotBlank()) scanDetail else "اسکن امروز انجام نشد.") +
+                        estimateText +
                         "\n\nسیگنال‌های پایین فقط سوابق ذخیره‌شده هستند و تا تأیید موفق اسکن امروز، پیشنهاد امروز محسوب نمی‌شوند."
                     )
                 } else if ((scanStatus == "error" || scanStatus == "failed") && scanDetail.isNotBlank()) {
