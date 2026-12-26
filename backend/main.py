@@ -14,6 +14,16 @@ from fastapi import FastAPI, HTTPException, Header, Request
 app = FastAPI(title="Boursyar API")
 
 
+@app.middleware("http")
+async def disable_public_diagnostics(request: Request, call_next):
+    # Diagnostic endpoints are intentionally unavailable to public callers.
+    # Some of these endpoints make paid FundAI requests or write test records.
+    path = request.url.path
+    if path.startswith("/test-") or path == "/check-fundai-credits":
+        raise HTTPException(status_code=404, detail="Not found")
+    return await call_next(request)
+
+
 @app.get("/test-tsetmc")
 def test_tsetmc():
     try:
