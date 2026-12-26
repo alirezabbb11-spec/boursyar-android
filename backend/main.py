@@ -1336,6 +1336,23 @@ def mark_stock_analyzed_today(symbol):
 
     except Exception:
         return False
+@app.get("/test-daily-analysis")
+def test_daily_analysis():
+
+    test_symbol = "TEST_CACHE"
+
+    first_check = was_stock_analyzed_today(test_symbol)
+
+    saved = mark_stock_analyzed_today(test_symbol)
+
+    second_check = was_stock_analyzed_today(test_symbol)
+
+    return {
+        "status": "ok" if saved and second_check else "error",
+        "first_check": first_check,
+        "saved": saved,
+        "second_check": second_check
+    }
 def analyze_stock(symbol, slug):
 
     api_key = os.getenv("FUNDAI_API_KEY")
