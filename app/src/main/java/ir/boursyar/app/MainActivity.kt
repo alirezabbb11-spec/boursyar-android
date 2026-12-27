@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var content: LinearLayout
     private lateinit var refresh: Button
+    private lateinit var portfolioButton: Button
     private val prefs by lazy { getSharedPreferences("boursyar_secure", Context.MODE_PRIVATE) }
     private val alias = "boursyar_access_token_key"
 
@@ -55,8 +56,12 @@ class MainActivity : Activity() {
             text = "بررسی دوباره سیگنال‌ها"
             setOnClickListener { startDailyScan() }
         }
+        portfolioButton = Button(this).apply {
+            text = "سبد سهام من"
+            setOnClickListener { loadPortfolio() }
+        }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(title); page.addView(disclaimer); page.addView(status); page.addView(refresh); page.addView(content)
+        page.addView(title); page.addView(disclaimer); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(content)
         setContentView(ScrollView(this).apply { addView(page) })
         startDailyScan()
     }
@@ -204,6 +209,119 @@ class MainActivity : Activity() {
                 addCard("خطا", e.message ?: "خطای نامشخص")
             }
         }
+    }
+
+
+    private fun loadPortfolio() {
+        val token = readToken()
+        if (token.isNullOrBlank()) { askPairingCode(); return }
+        status.text = "در حال دریافت سبد سهام..."
+        portfolioButton.isEnabled = false
+        thread {
+            try {
+                val json = requestJson("/portfolio", "GET", token, null)
+                val rows = json.optJSONArray("positions") ?: JSONArray()
+                runOnUiThread {
+                    portfolioButton.isEnabled = true
+                    status.text = "سبد سهام؛ تعداد موقعیت‌ها: " + rows.length()
+                    content.removeAllViews()
+                    val add = Button(this).apply {
+                        text = "ثبت خرید جدید"
+                        setOnClickListener { showAddPositionDialog(token) }
+                    }
+                    content.addView(add)
+                    if (rows.length() == 0) addCard("سبد خالی است", "پس از خرید سهم، آن را از بخش ثبت خرید جدید اضافه کن.")
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val id = row.optLong("id")
+                        val symbol = row.optString("symbol")
+                        val quantity = row.optString("quantity")
+                        val buy = row.optString("buy_price")
+                        val stop = row.optString("stop_loss_price", "—")
+                        val target = row.optString("target_price", "—")
+                        val state = row.optString("status")
+                        val details = "تعداد: $quantity\nقیمت خرید: $buy ریال\nحد ضرر ثبت‌شده: $stop\nهدف قیمت ثبت‌شده: $target\nوضعیت: " + if (state == "open") "باز" else "بسته"
+                        addCard(symbol, details)
+                        if (state == "open") {
+                            val close = Button(this).apply {
+                                text = "ثبت فروش این سهم"
+                                setOnClickListener { showClosePositionDialog(token, id, symbol) }
+                            }
+                            content.addView(close)
+                        } else {
+                            val profit = (row.optDouble("sell_price") - row.optDouble("buy_price")) * row.optDouble("quantity")
+                            addCard("نتیجه معامله", "سود/زیان تحقق‌یافته: " + profit.toLong() + " ریال")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    portfolioButton.isEnabled = true
+                    status.text = "دریافت سبد سهام ناموفق بود."
+                    addCard("خطا", e.message ?: "خطای نامشخص")
+                }
+            }
+        }
+    }
+
+    private fun showAddPositionDialog(token: String) {
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 0)
+        }
+        fun field(hintText: String, numeric: Boolean = false): EditText {
+            return EditText(this).apply {
+                hint = hintText
+                if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                fields.addView(this)
+            }
+        }
+        val symbol = field("نماد (مثلاً فولاد)")
+        val quantity = field("تعداد سهم", true)
+        val price = field("قیمت خرید به ریال", true)
+        val stop = field("حد ضرر اختیاری به ریال", true)
+        val target = field("هدف قیمت اختیاری به ریال", true)
+        AlertDialog.Builder(this).setTitle("ثبت خرید در سبد")
+            .setView(fields)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ثبت خرید") { _, _ ->
+                val body = JSONObject()
+                    .put("symbol", symbol.text.toString().trim())
+                    .put("quantity", quantity.text.toString().trim())
+                    .put("buy_price", price.text.toString().trim())
+                    .put("stop_loss_price", stop.text.toString().trim())
+                    .put("target_price", target.text.toString().trim())
+                thread {
+                    try {
+                        requestJson("/portfolio", "POST", token, body)
+                        runOnUiThread { loadPortfolio() }
+                    } catch (e: Exception) {
+                        runOnUiThread { addCard("ثبت خرید ناموفق بود", e.message ?: "خطای نامشخص") }
+                    }
+                }
+            }.show()
+    }
+
+    private fun showClosePositionDialog(token: String, id: Long, symbol: String) {
+        val input = EditText(this).apply {
+            hint = "قیمت فروش به ریال"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        AlertDialog.Builder(this).setTitle("ثبت فروش $symbol")
+            .setMessage("قیمت واقعی فروش را وارد کن تا سود یا زیان معامله محاسبه شود.")
+            .setView(input)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ثبت فروش") { _, _ ->
+                thread {
+                    try {
+                        val body = JSONObject().put("id", id).put("sell_price", input.text.toString().trim())
+                        requestJson("/portfolio/close", "POST", token, body)
+                        runOnUiThread { loadPortfolio() }
+                    } catch (e: Exception) {
+                        runOnUiThread { addCard("ثبت فروش ناموفق بود", e.message ?: "خطای نامشخص") }
+                    }
+                }
+            }.show()
     }
 
     private fun getKey(): SecretKey {
