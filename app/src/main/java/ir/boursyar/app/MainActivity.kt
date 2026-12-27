@@ -53,7 +53,7 @@ class MainActivity : Activity() {
             setTextColor(Color.DKGRAY)
         }
         refresh = Button(this).apply {
-            text = "بررسی دوباره سیگنال‌ها"
+            text = "اسکن دستی بازار"
             setOnClickListener { startDailyScan() }
         }
         portfolioButton = Button(this).apply {
@@ -63,7 +63,7 @@ class MainActivity : Activity() {
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(title); page.addView(disclaimer); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(content)
         setContentView(ScrollView(this).apply { addView(page) })
-        startDailyScan()
+        if (readToken().isNullOrBlank()) askPairingCode() else status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
     }
 
     private fun startDailyScan() {
@@ -117,7 +117,7 @@ class MainActivity : Activity() {
             try {
                 val response = requestJson("/pair", "POST", null, JSONObject().put("pairing_code", code))
                 saveToken(response.getString("access_token"))
-                runOnUiThread { startDailyScan() }
+                runOnUiThread { status.text = "اتصال امن برقرار شد. برای اسکن بازار، دکمه اسکن دستی را بزن." }
             } catch (e: Exception) {
                 runOnUiThread {
                     status.text = "اتصال انجام نشد. کد را بررسی و دوباره وارد کنید."
