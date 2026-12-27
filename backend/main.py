@@ -24,6 +24,8 @@ async def restrict_public_api(request: Request, call_next):
         "/signals",
         "/pair",
         "/scan-on-open",
+        "/portfolio",
+        "/portfolio/close",
     }
     if request.url.path not in allowed_paths:
         return JSONResponse(status_code=404, content={"detail": "Not found"})
@@ -2510,3 +2512,112 @@ def evaluate_signals(token: str):
             "status": "error",
             "detail": str(e)
         }
+
+
+def _portfolio_headers():
+    supabase_url = os.getenv("SUPABASE_URL", "").strip()
+    secret_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    if not supabase_url or not secret_key:
+        raise HTTPException(status_code=500, detail="تنظیمات پایگاه داده ناقص است")
+    return supabase_url, {
+        "apikey": secret_key,
+        "Authorization": f"Bearer {secret_key}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+    }
+
+
+@app.get("/portfolio")
+def get_portfolio(authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+    base, headers = _portfolio_headers()
+    try:
+        response = requests.get(
+            f"{base}/rest/v1/portfolio_positions",
+            headers=headers,
+            params={"select": "*", "order": "created_at.desc", "limit": 200},
+            timeout=20
+        )
+        response.raise_for_status()
+        return {"status": "ok", "positions": response.json()}
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="دریافت سبد سهام ناموفق بود")
+
+
+@app.post("/portfolio")
+async def add_portfolio_position(request: Request, authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+    try:
+        body = await request.json()
+        symbol = str(body.get("symbol", "")).strip()
+        quantity = float(body.get("quantity", 0))
+        buy_price = float(body.get("buy_price", 0))
+        buy_date = str(body.get("buy_date", "")).strip() or datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+        stop_loss = body.get("stop_loss_price")
+        target = body.get("target_price")
+        stop_loss = float(stop_loss) if stop_loss not in (None, "") else None
+        target = float(target) if target not in (None, "") else None
+        parsed_date = datetime.strptime(buy_date, "%Y-%m-%d").date()
+        if not symbol or len(symbol) > 40 or quantity <= 0 or buy_price <= 0:
+            raise ValueError("ورودی نامعتبر")
+        if stop_loss is not None and (stop_loss <= 0 or stop_loss >= buy_price):
+            raise ValueError("حد ضرر باید کمتر از قیمت خرید باشد")
+        if target is not None and (target <= buy_price):
+            raise ValueError("هدف قیمت باید بیشتر از قیمت خرید باشد")
+    except Exception:
+        raise HTTPException(status_code=400, detail="نماد، تعداد، قیمت خرید یا حدود قیمتی معتبر نیست")
+    base, headers = _portfolio_headers()
+    try:
+        response = requests.post(
+            f"{base}/rest/v1/portfolio_positions",
+            headers={**headers, "Prefer": "return=representation"},
+            json={
+                "symbol": symbol, "quantity": quantity, "buy_price": buy_price,
+                "buy_date": parsed_date.isoformat(), "stop_loss_price": stop_loss,
+                "target_price": target
+            },
+            timeout=20
+        )
+        response.raise_for_status()
+        rows = response.json()
+        return {"status": "ok", "position": rows[0] if rows else None}
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="ثبت خرید در سبد سهام ناموفق بود")
+
+
+@app.post("/portfolio/close")
+async def close_portfolio_position(request: Request, authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+    try:
+        body = await request.json()
+        position_id = int(body.get("id", 0))
+        sell_price = float(body.get("sell_price", 0))
+        sell_date = str(body.get("sell_date", "")).strip() or datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+        parsed_date = datetime.strptime(sell_date, "%Y-%m-%d").date()
+        if position_id <= 0 or sell_price <= 0:
+            raise ValueError("ورودی نامعتبر")
+    except Exception:
+        raise HTTPException(status_code=400, detail="شناسه یا قیمت فروش معتبر نیست")
+    base, headers = _portfolio_headers()
+    try:
+        response = requests.patch(
+            f"{base}/rest/v1/portfolio_positions",
+            headers={**headers, "Prefer": "return=representation"},
+            params={"id": f"eq.{position_id}", "status": "eq.open"},
+            json={"status": "closed", "sell_price": sell_price, "sell_date": parsed_date.isoformat()},
+            timeout=20
+        )
+        response.raise_for_status()
+        rows = response.json()
+        if not rows:
+            raise HTTPException(status_code=404, detail="خرید باز پیدا نشد یا قبلاً بسته شده است")
+        row = rows[0]
+        row["realized_profit"] = (float(row["sell_price"]) - float(row["buy_price"])) * float(row["quantity"])
+        return {"status": "ok", "position": row}
+    except HTTPException:
+        raise
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="ثبت فروش ناموفق بود")
