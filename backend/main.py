@@ -2527,6 +2527,170 @@ def _portfolio_headers():
     }
 
 
+def _monitor_open_portfolio_positions(positions):
+    """Check only held symbols, at most once per Tehran trading day."""
+    open_positions = [p for p in positions if p.get("status") == "open"]
+    if not open_positions:
+        return positions, {"status": "empty", "detail": "سبد خرید بازی برای پایش وجود ندارد."}
+
+    now_tehran = datetime.now(ZoneInfo("Asia/Tehran"))
+    # Tehran market trading days: Saturday through Wednesday.
+    if now_tehran.weekday() not in (5, 6, 0, 1, 2):
+        return positions, {
+            "status": "waiting_for_market",
+            "detail": "امروز بازار سهام تعطیل است؛ آخرین اطلاعات ذخیره‌شده حفظ شده است."
+        }
+    if now_tehran.hour < 13:
+        return positions, {
+            "status": "waiting_for_market_close",
+            "detail": "پایش روزانه پس از پایان معاملات انجام می‌شود."
+        }
+
+    api_key = os.getenv("FUNDAI_API_KEY", "").strip()
+    if not api_key:
+        return positions, {"status": "error", "detail": "تنظیمات داده بازار در دسترس نیست."}
+
+    try:
+        catalog = get_fundai_company_catalog()
+        slugs = {
+            item.get("symbol"): item.get("slug")
+            for item in catalog
+            if item.get("symbol") and item.get("slug") and not item.get("fund_type")
+        }
+    except Exception:
+        return positions, {"status": "error", "detail": "دریافت فهرست نمادها ناموفق بود."}
+
+    market_day = now_tehran.date().isoformat()
+    headers = {"Authorization": f"Bearer {api_key}"}
+    symbol_data = {}
+    errors = []
+
+    for position in open_positions:
+        symbol = str(position.get("symbol", "")).strip()
+        slug = slugs.get(symbol)
+        if not slug:
+            symbol_data[symbol] = {"monitor_status": "symbol_not_found"}
+            errors.append(symbol)
+            continue
+        if slug in symbol_data:
+            continue
+
+        def fetch_monitor_data():
+            price_response = requests.get(
+                f"https://fundai.ir/api/data/v1/companies/{slug}/prices/",
+                headers=headers,
+                params={"limit": 1, "adjusted": "true"},
+                timeout=20
+            )
+            price_response.raise_for_status()
+            price_rows = price_response.json().get("data") or []
+            if not price_rows:
+                raise Exception("داده قیمت موجود نیست")
+
+            technical_response = requests.get(
+                f"https://fundai.ir/api/data/v1/companies/{slug}/technical/",
+                headers=headers,
+                params={"limit": 1},
+                timeout=20
+            )
+            technical_response.raise_for_status()
+            technical_rows = technical_response.json().get("data") or []
+            if not technical_rows:
+                raise Exception("داده تحلیل تکنیکال موجود نیست")
+
+            price = price_rows[0]
+            technical = technical_rows[0]
+            price_date = price.get("date")
+            technical_date = technical.get("date")
+            if price_date and technical_date and price_date != technical_date:
+                raise Exception("تاریخ داده قیمت و تحلیل تکنیکال یکسان نیست")
+
+            current_price = price.get("close_rial") or price.get("last_rial")
+            if current_price is None or float(current_price) <= 0:
+                raise Exception("قیمت معتبر دریافت نشد")
+
+            sell_result = calculate_sell_score(price, technical)
+            return {
+                "current_price_rial": float(current_price),
+                "market_date": price_date or market_day,
+                "market_date_jalali": price.get("date_jalali"),
+                "sell_score": int(sell_result.get("sell_score", 0)),
+                "sell_reasons": sell_result.get("sell_reasons", []),
+                "checked_at": now_tehran.isoformat()
+            }
+
+        try:
+            monitor_data, _ = get_cached_data(
+                f"boursyar_portfolio_monitor_{market_day}_{slug}",
+                fetch_monitor_data,
+                ttl=3 * 86400
+            )
+            symbol_data[slug] = monitor_data
+        except Exception:
+            symbol_data[slug] = {"monitor_status": "data_unavailable"}
+            errors.append(symbol)
+
+    enriched = []
+    for position in positions:
+        row = dict(position)
+        if row.get("status") != "open":
+            enriched.append(row)
+            continue
+
+        symbol = str(row.get("symbol", "")).strip()
+        slug = slugs.get(symbol)
+        data = symbol_data.get(slug) if slug else symbol_data.get(symbol)
+        if not data or data.get("monitor_status"):
+            row["monitor_status"] = (data or {}).get("monitor_status", "data_unavailable")
+            enriched.append(row)
+            continue
+
+        current = float(data["current_price_rial"])
+        buy_price = float(row.get("buy_price") or 0)
+        pnl_percent = round((current / buy_price - 1) * 100, 2) if buy_price > 0 else None
+        stop = row.get("stop_loss_price")
+        target = row.get("target_price")
+        score = int(data.get("sell_score", 0))
+
+        if stop is not None and current <= float(stop):
+            alert_code = "stop_loss"
+            alert_text = "قیمت به حد ضرر ثبت‌شده رسیده یا از آن پایین‌تر است؛ بررسی فوری موقعیت لازم است."
+        elif target is not None and current >= float(target):
+            alert_code = "target_reached"
+            alert_text = "قیمت به هدف ثبت‌شده رسیده یا از آن عبور کرده است؛ موقعیت را بررسی کن."
+        elif score >= 8:
+            alert_code = "strong_sell_warning"
+            alert_text = "هشدار تکنیکال فروش قوی؛ پیش از تصمیم، شرایط سهم را بررسی کن."
+        elif score >= 6:
+            alert_code = "sell_watch"
+            alert_text = "نشانه‌های ضعف تکنیکال دیده شده؛ فعلاً سهم را با دقت بیشتری زیر نظر بگیر."
+        else:
+            alert_code = "hold_watch"
+            alert_text = "فعلاً هشدار فروش تکنیکال قوی ثبت نشده است."
+
+        row.update({
+            "monitor_status": "ok",
+            "current_price_rial": current,
+            "market_date": data.get("market_date"),
+            "market_date_jalali": data.get("market_date_jalali"),
+            "profit_loss_percent": pnl_percent,
+            "sell_score": score,
+            "sell_reasons": data.get("sell_reasons", []),
+            "alert_code": alert_code,
+            "alert_text": alert_text,
+            "checked_at": data.get("checked_at")
+        })
+        enriched.append(row)
+
+    status = "ok" if not errors else "partial"
+    return enriched, {
+        "status": status,
+        "checked_symbols": len([x for x in symbol_data.values() if not x.get("monitor_status")]),
+        "errors": errors,
+        "detail": "پایش فقط برای نمادهای موجود در سبد انجام شد."
+    }
+
+
 @app.get("/portfolio")
 def get_portfolio(authorization: str = Header(default="")):
     if not _valid_app_token(authorization):
@@ -2540,7 +2704,8 @@ def get_portfolio(authorization: str = Header(default="")):
             timeout=20
         )
         response.raise_for_status()
-        return {"status": "ok", "positions": response.json()}
+        positions, monitor = _monitor_open_portfolio_positions(response.json())
+        return {"status": "ok", "positions": positions, "portfolio_monitor": monitor}
     except requests.RequestException:
         raise HTTPException(status_code=502, detail="دریافت سبد سهام ناموفق بود")
 
