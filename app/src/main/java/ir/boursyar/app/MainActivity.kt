@@ -221,10 +221,14 @@ class MainActivity : Activity() {
             try {
                 val json = requestJson("/portfolio", "GET", token, null)
                 val rows = json.optJSONArray("positions") ?: JSONArray()
+                val monitor = json.optJSONObject("portfolio_monitor")
                 runOnUiThread {
                     portfolioButton.isEnabled = true
                     status.text = "سبد سهام؛ تعداد موقعیت‌ها: " + rows.length()
                     content.removeAllViews()
+                    if (monitor != null) {
+                        addCard("پایش هوشمند سبد", monitor.optString("detail", "وضعیت پایش دریافت شد."))
+                    }
                     val add = Button(this).apply {
                         text = "ثبت خرید جدید"
                         setOnClickListener { showAddPositionDialog(token) }
@@ -240,7 +244,16 @@ class MainActivity : Activity() {
                         val stop = row.optString("stop_loss_price", "—")
                         val target = row.optString("target_price", "—")
                         val state = row.optString("status")
-                        val details = "تعداد: $quantity\nقیمت خرید: $buy ریال\nحد ضرر ثبت‌شده: $stop\nهدف قیمت ثبت‌شده: $target\nوضعیت: " + if (state == "open") "باز" else "بسته"
+                        var details = "تعداد: $quantity\nقیمت خرید: $buy ریال\nحد ضرر ثبت‌شده: $stop\nهدف قیمت ثبت‌شده: $target\nوضعیت: " + if (state == "open") "باز" else "بسته"
+                        val currentPrice = row.optDouble("current_price_rial", 0.0)
+                        if (state == "open" && currentPrice > 0) {
+                            val pnl = row.optDouble("profit_loss_percent", 0.0)
+                            details += "\nقیمت روز: ${currentPrice.toLong()} ریال\nبازده فعلی: $pnl٪"
+                            details += "\nتاریخ داده: " + row.optString("market_date_jalali", row.optString("market_date", "نامشخص"))
+                            details += "\nوضعیت: " + row.optString("alert_text", "اطلاعات پایش دریافت شد.")
+                        } else if (state == "open") {
+                            details += "\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
+                        }
                         addCard(symbol, details)
                         if (state == "open") {
                             val close = Button(this).apply {
