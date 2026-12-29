@@ -25,6 +25,7 @@ async def restrict_public_api(request: Request, call_next):
         "/pair",
         "/scan-on-open",
         "/portfolio",
+        "/portfolio/history",
         "/portfolio/close",
     }
     if request.url.path not in allowed_paths:
