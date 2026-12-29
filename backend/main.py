@@ -2652,6 +2652,17 @@ def _monitor_open_portfolio_positions(positions):
         stop = row.get("stop_loss_price")
         target = row.get("target_price")
         score = int(data.get("sell_score", 0))
+        # Warn when the latest closing price is within 3% of a user-set
+        # stop-loss or target. Distances are measured from current price.
+        proximity_limit_percent = 3.0
+        stop_distance_percent = (
+            round((current - float(stop)) / current * 100, 2)
+            if stop is not None and current > 0 else None
+        )
+        target_distance_percent = (
+            round((float(target) - current) / current * 100, 2)
+            if target is not None and current > 0 else None
+        )
 
         if stop is not None and current <= float(stop):
             alert_code = "stop_loss"
@@ -2659,6 +2670,12 @@ def _monitor_open_portfolio_positions(positions):
         elif target is not None and current >= float(target):
             alert_code = "target_reached"
             alert_text = "قیمت به هدف ثبت‌شده رسیده یا از آن عبور کرده است؛ موقعیت را بررسی کن."
+        elif stop_distance_percent is not None and 0 <= stop_distance_percent <= proximity_limit_percent:
+            alert_code = "near_stop_loss"
+            alert_text = f"هشدار نزدیک‌شدن به حد ضرر: فاصله قیمت فعلی تا حد ضرر حدود {stop_distance_percent}٪ است."
+        elif target_distance_percent is not None and 0 <= target_distance_percent <= proximity_limit_percent:
+            alert_code = "near_target"
+            alert_text = f"قیمت به هدف ثبت‌شده نزدیک شده است؛ فاصله تا هدف حدود {target_distance_percent}٪ است."
         elif score >= 8:
             alert_code = "strong_sell_warning"
             alert_text = "هشدار تکنیکال فروش قوی؛ پیش از تصمیم، شرایط سهم را بررسی کن."
@@ -2667,7 +2684,7 @@ def _monitor_open_portfolio_positions(positions):
             alert_text = "نشانه‌های ضعف تکنیکال دیده شده؛ فعلاً سهم را با دقت بیشتری زیر نظر بگیر."
         else:
             alert_code = "hold_watch"
-            alert_text = "فعلاً هشدار فروش تکنیکال قوی ثبت نشده است."
+            alert_text = "فعلاً هشدار تکنیکال فروش قوی یا نزدیک‌شدن به حدود قیمت ثبت‌شده دیده نشده است."
 
         row.update({
             "monitor_status": "ok",
@@ -2677,6 +2694,8 @@ def _monitor_open_portfolio_positions(positions):
             "profit_loss_percent": pnl_percent,
             "sell_score": score,
             "sell_reasons": data.get("sell_reasons", []),
+            "stop_distance_percent": stop_distance_percent,
+            "target_distance_percent": target_distance_percent,
             "alert_code": alert_code,
             "alert_text": alert_text,
             "checked_at": data.get("checked_at")
