@@ -24,6 +24,8 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var refresh: Button
     private lateinit var portfolioButton: Button
+    private lateinit var creditsStatus: TextView
+    private lateinit var creditsButton: Button
     private val prefs by lazy { getSharedPreferences("boursyar_secure", Context.MODE_PRIVATE) }
     private val alias = "boursyar_access_token_key"
 
@@ -46,6 +48,17 @@ class MainActivity : Activity() {
             setPadding(8, 12, 8, 12)
             setTextColor(Color.rgb(120, 80, 20))
         }
+        creditsStatus = TextView(this).apply {
+            text = "اعتبار FundAI: هنوز بررسی نشده"
+            textSize = 14f
+            setPadding(12, 12, 12, 12)
+            setTextColor(Color.rgb(20, 70, 110))
+            setBackgroundColor(Color.WHITE)
+        }
+        creditsButton = Button(this).apply {
+            text = "به‌روزرسانی اعتبار FundAI"
+            setOnClickListener { loadCredits(force = true) }
+        }
         status = TextView(this).apply {
             text = "در حال آماده‌سازی اتصال امن..."
             textSize = 14f
@@ -61,9 +74,60 @@ class MainActivity : Activity() {
             setOnClickListener { loadPortfolio() }
         }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(title); page.addView(disclaimer); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(content)
+        page.addView(title); page.addView(disclaimer); page.addView(creditsStatus); page.addView(creditsButton); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(content)
         setContentView(ScrollView(this).apply { addView(page) })
-        if (readToken().isNullOrBlank()) askPairingCode() else status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
+        if (readToken().isNullOrBlank()) askPairingCode() else {
+            status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
+            loadCredits(force = false)
+        }
+    }
+
+    private fun loadCredits(force: Boolean) {
+        val token = readToken()
+        if (token.isNullOrBlank()) {
+            creditsStatus.text = "اعتبار FundAI: ابتدا اتصال امن را برقرار کن."
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val lastChecked = prefs.getLong("fundai_credits_checked_at", 0L)
+        val cachedCredits = prefs.getInt("fundai_credits_value", -1)
+        if (!force && cachedCredits >= 0 && now - lastChecked < 15 * 60 * 1000L) {
+            val used = prefs.getInt("fundai_used_today", -1)
+            creditsStatus.text = "اعتبار FundAI: $cachedCredits" +
+                (if (used >= 0) " | مصرف امروز: $used" else "") +
+                "\nآخرین بررسی: داده ذخیره‌شده (کمتر از ۱۵ دقیقه)"
+            return
+        }
+
+        creditsButton.isEnabled = false
+        creditsStatus.text = "در حال دریافت موجودی اعتبار FundAI..."
+        thread {
+            try {
+                val json = requestJson("/credits", "GET", token, null)
+                if (json.optString("status") != "ok" || !json.has("credits")) {
+                    throw Exception(json.optString("detail", "وضعیت اعتبار نامشخص است"))
+                }
+                val credits = json.optInt("credits", -1)
+                val used = json.optInt("used_today", -1)
+                prefs.edit()
+                    .putInt("fundai_credits_value", credits)
+                    .putInt("fundai_used_today", used)
+                    .putLong("fundai_credits_checked_at", System.currentTimeMillis())
+                    .apply()
+                runOnUiThread {
+                    creditsButton.isEnabled = true
+                    creditsStatus.text = "اعتبار باقی‌مانده FundAI: $credits" +
+                        (if (used >= 0) "\nمصرف امروز: $used" else "") +
+                        (if (credits <= 10) "\nهشدار: اعتبار کم است؛ اسکن کامل بازار را اجرا نکن." else "")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    creditsButton.isEnabled = true
+                    creditsStatus.text = "دریافت موجودی اعتبار ناموفق بود؛ موجودی قبلی تغییر نکرد."
+                }
+            }
+        }
     }
 
     private fun startDailyScan() {
