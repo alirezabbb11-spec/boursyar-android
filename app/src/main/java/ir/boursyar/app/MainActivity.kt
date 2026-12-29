@@ -212,57 +212,74 @@ class MainActivity : Activity() {
     }
 
 
-    private fun loadPortfolio() {
+    private fun loadPortfolio(showHistory: Boolean = false) {
         val token = readToken()
         if (token.isNullOrBlank()) { askPairingCode(); return }
-        status.text = "در حال دریافت سبد سهام..."
+        status.text = if (showHistory) "در حال دریافت تاریخچه معاملات..." else "در حال دریافت سبد سهام..."
         portfolioButton.isEnabled = false
         thread {
             try {
-                val json = requestJson("/portfolio", "GET", token, null)
+                val path = if (showHistory) "/portfolio/history" else "/portfolio"
+                val json = requestJson(path, "GET", token, null)
                 val rows = json.optJSONArray("positions") ?: JSONArray()
                 val monitor = json.optJSONObject("portfolio_monitor")
                 runOnUiThread {
                     portfolioButton.isEnabled = true
-                    status.text = "سبد سهام؛ تعداد موقعیت‌ها: " + rows.length()
+                    status.text = if (showHistory) "تاریخچه معاملات؛ تعداد: ${rows.length()}" else "سبد سهام فعال؛ تعداد موقعیت‌ها: ${rows.length()}"
                     content.removeAllViews()
-                    if (monitor != null) {
-                        addCard("پایش هوشمند سبد", monitor.optString("detail", "وضعیت پایش دریافت شد."))
+
+                    val navigation = Button(this).apply {
+                        text = if (showHistory) "بازگشت به سبد فعال" else "مشاهده تاریخچه معاملات"
+                        setOnClickListener { loadPortfolio(!showHistory) }
                     }
-                    val add = Button(this).apply {
-                        text = "ثبت خرید جدید"
-                        setOnClickListener { showAddPositionDialog(token) }
+                    content.addView(navigation)
+
+                    if (!showHistory) {
+                        if (monitor != null) {
+                            addCard("پایش هوشمند سبد", monitor.optString("detail", "وضعیت پایش دریافت شد."))
+                        }
+                        val add = Button(this).apply {
+                            text = "ثبت خرید جدید"
+                            setOnClickListener { showAddPositionDialog(token) }
+                        }
+                        content.addView(add)
+                        if (rows.length() == 0) addCard("سبد خالی است", "موقعیت‌های فعال پس از ثبت خرید در این بخش نمایش داده می‌شوند.")
+                    } else if (rows.length() == 0) {
+                        addCard("تاریخچه خالی است", "پس از ثبت فروش، معاملات بسته‌شده در این بخش نمایش داده می‌شوند.")
                     }
-                    content.addView(add)
-                    if (rows.length() == 0) addCard("سبد خالی است", "پس از خرید سهم، آن را از بخش ثبت خرید جدید اضافه کن.")
+
                     for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
                         val id = row.optLong("id")
                         val symbol = row.optString("symbol")
                         val quantity = row.optString("quantity")
                         val buy = row.optString("buy_price")
-                        val stop = row.optString("stop_loss_price", "—")
-                        val target = row.optString("target_price", "—")
-                        val state = row.optString("status")
-                        var details = "تعداد: $quantity\nقیمت خرید: $buy ریال\nحد ضرر ثبت‌شده: $stop\nهدف قیمت ثبت‌شده: $target\nوضعیت: " + if (state == "open") "باز" else "بسته"
-                        val currentPrice = row.optDouble("current_price_rial", 0.0)
-                        if (state == "open" && currentPrice > 0) {
-                            val pnl = row.optDouble("profit_loss_percent", 0.0)
-                            details += "\nقیمت روز: ${currentPrice.toLong()} ریال\nبازده فعلی: $pnl٪"
-                            details += "\nتاریخ داده: " + row.optString("market_date_jalali", row.optString("market_date", "نامشخص"))
-                            details += "\nوضعیت: " + row.optString("alert_text", "اطلاعات پایش دریافت شد.")
-                        } else if (state == "open") {
-                            details += "\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
-                        }
-                        addCard(symbol, details)
-                        if (state == "open") {
+                        val stop = row.optString("stop_loss_price", "—").ifBlank { "—" }
+                        val target = row.optString("target_price", "—").ifBlank { "—" }
+                        var details = "تعداد: $quantity\nقیمت خرید: $buy ریال\nحد ضرر ثبت‌شده: $stop\nهدف قیمت ثبت‌شده: $target"
+
+                        if (!showHistory) {
+                            val currentPrice = row.optDouble("current_price_rial", 0.0)
+                            if (currentPrice > 0) {
+                                val pnl = row.optDouble("profit_loss_percent", 0.0)
+                                details += "\nقیمت روز: ${currentPrice.toLong()} ریال\nبازده فعلی: $pnl٪"
+                                details += "\nتاریخ داده: " + row.optString("market_date_jalali", row.optString("market_date", "نامشخص"))
+                                details += "\nوضعیت: " + row.optString("alert_text", "اطلاعات پایش دریافت شد.")
+                            } else {
+                                details += "\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
+                            }
+                            addCard(symbol, details)
                             val close = Button(this).apply {
                                 text = "ثبت فروش این سهم"
                                 setOnClickListener { showClosePositionDialog(token, id, symbol) }
                             }
                             content.addView(close)
                         } else {
-                            val profit = (row.optDouble("sell_price") - row.optDouble("buy_price")) * row.optDouble("quantity")
+                            val sellPrice = row.optDouble("sell_price", 0.0)
+                            val profit = (sellPrice - row.optDouble("buy_price")) * row.optDouble("quantity")
+                            details += "\nقیمت فروش: ${sellPrice.toLong()} ریال"
+                            details += "\nتاریخ فروش: " + row.optString("sell_date", "نامشخص")
+                            addCard(symbol + " - معامله بسته‌شده", details)
                             addCard("نتیجه معامله", "سود/زیان تحقق‌یافته: " + profit.toLong() + " ریال")
                         }
                     }
@@ -270,7 +287,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     portfolioButton.isEnabled = true
-                    status.text = "دریافت سبد سهام ناموفق بود."
+                    status.text = if (showHistory) "دریافت تاریخچه معاملات ناموفق بود." else "دریافت سبد سهام ناموفق بود."
                     addCard("خطا", e.message ?: "خطای نامشخص")
                 }
             }
@@ -294,25 +311,51 @@ class MainActivity : Activity() {
         val price = field("قیمت خرید به ریال", true)
         val stop = field("حد ضرر اختیاری به ریال", true)
         val target = field("هدف قیمت اختیاری به ریال", true)
-        AlertDialog.Builder(this).setTitle("ثبت خرید در سبد")
+        val dialog = AlertDialog.Builder(this).setTitle("ثبت خرید در سبد")
             .setView(fields)
             .setNegativeButton("انصراف", null)
-            .setPositiveButton("ثبت خرید") { _, _ ->
-                val body = JSONObject()
-                    .put("symbol", symbol.text.toString().trim())
-                    .put("quantity", quantity.text.toString().trim())
-                    .put("buy_price", price.text.toString().trim())
-                    .put("stop_loss_price", stop.text.toString().trim())
-                    .put("target_price", target.text.toString().trim())
-                thread {
-                    try {
-                        requestJson("/portfolio", "POST", token, body)
-                        runOnUiThread { loadPortfolio() }
-                    } catch (e: Exception) {
-                        runOnUiThread { addCard("ثبت خرید ناموفق بود", e.message ?: "خطای نامشخص") }
+            .setPositiveButton("ثبت خرید", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val symbolValue = symbol.text.toString().trim()
+                val quantityValue = quantity.text.toString().trim().toDoubleOrNull()
+                val priceValue = price.text.toString().trim().toDoubleOrNull()
+                val stopText = stop.text.toString().trim()
+                val targetText = target.text.toString().trim()
+                val stopValue = if (stopText.isBlank()) null else stopText.toDoubleOrNull()
+                val targetValue = if (targetText.isBlank()) null else targetText.toDoubleOrNull()
+
+                when {
+                    symbolValue.isBlank() -> { symbol.error = "نماد را وارد کن"; symbol.requestFocus() }
+                    quantityValue == null || quantityValue <= 0 -> { quantity.error = "تعداد باید بیشتر از صفر باشد"; quantity.requestFocus() }
+                    priceValue == null || priceValue <= 0 -> { price.error = "قیمت خرید باید بیشتر از صفر باشد"; price.requestFocus() }
+                    stopText.isNotBlank() && (stopValue == null || stopValue <= 0 || stopValue >= (priceValue ?: 0.0)) -> { stop.error = "حد ضرر باید مثبت و کمتر از قیمت خرید باشد"; stop.requestFocus() }
+                    targetText.isNotBlank() && (targetValue == null || targetValue <= (priceValue ?: 0.0)) -> { target.error = "هدف قیمت باید بیشتر از قیمت خرید باشد"; target.requestFocus() }
+                    else -> {
+                        val body = JSONObject()
+                            .put("symbol", symbolValue)
+                            .put("quantity", quantityValue)
+                            .put("buy_price", priceValue)
+                            .put("stop_loss_price", stopValue)
+                            .put("target_price", targetValue)
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                        thread {
+                            try {
+                                requestJson("/portfolio", "POST", token, body)
+                                runOnUiThread { dialog.dismiss(); loadPortfolio() }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                    addCard("ثبت خرید ناموفق بود", e.message ?: "خطای نامشخص")
+                                }
+                            }
+                        }
                     }
                 }
-            }.show()
+            }
+        }
+        dialog.show()
     }
 
     private fun showClosePositionDialog(token: String, id: Long, symbol: String) {
@@ -320,21 +363,36 @@ class MainActivity : Activity() {
             hint = "قیمت فروش به ریال"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
-        AlertDialog.Builder(this).setTitle("ثبت فروش $symbol")
+        val dialog = AlertDialog.Builder(this).setTitle("ثبت فروش $symbol")
             .setMessage("قیمت واقعی فروش را وارد کن تا سود یا زیان معامله محاسبه شود.")
             .setView(input)
             .setNegativeButton("انصراف", null)
-            .setPositiveButton("ثبت فروش") { _, _ ->
-                thread {
-                    try {
-                        val body = JSONObject().put("id", id).put("sell_price", input.text.toString().trim())
-                        requestJson("/portfolio/close", "POST", token, body)
-                        runOnUiThread { loadPortfolio() }
-                    } catch (e: Exception) {
-                        runOnUiThread { addCard("ثبت فروش ناموفق بود", e.message ?: "خطای نامشخص") }
+            .setPositiveButton("ثبت فروش", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val sellPrice = input.text.toString().trim().toDoubleOrNull()
+                if (sellPrice == null || sellPrice <= 0) {
+                    input.error = "قیمت فروش باید بیشتر از صفر باشد"
+                    input.requestFocus()
+                } else {
+                    val body = JSONObject().put("id", id).put("sell_price", sellPrice)
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                    thread {
+                        try {
+                            requestJson("/portfolio/close", "POST", token, body)
+                            runOnUiThread { dialog.dismiss(); loadPortfolio() }
+                        } catch (e: Exception) {
+                            runOnUiThread {
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                addCard("ثبت فروش ناموفق بود", e.message ?: "خطای نامشخص")
+                            }
+                        }
                     }
                 }
-            }.show()
+            }
+        }
+        dialog.show()
     }
 
     private fun getKey(): SecretKey {

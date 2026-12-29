@@ -2700,7 +2700,7 @@ def get_portfolio(authorization: str = Header(default="")):
         response = requests.get(
             f"{base}/rest/v1/portfolio_positions",
             headers=headers,
-            params={"select": "*", "order": "created_at.desc", "limit": 200},
+            params={"select": "*", "status": "eq.open", "order": "created_at.desc", "limit": 200},
             timeout=20
         )
         response.raise_for_status()
@@ -2708,6 +2708,30 @@ def get_portfolio(authorization: str = Header(default="")):
         return {"status": "ok", "positions": positions, "portfolio_monitor": monitor}
     except requests.RequestException:
         raise HTTPException(status_code=502, detail="دریافت سبد سهام ناموفق بود")
+
+
+@app.get("/portfolio/history")
+def get_portfolio_history(authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+    base, headers = _portfolio_headers()
+    try:
+        response = requests.get(
+            f"{base}/rest/v1/portfolio_positions",
+            headers=headers,
+            params={"select": "*", "status": "eq.closed", "order": "sell_date.desc", "limit": 200},
+            timeout=20
+        )
+        response.raise_for_status()
+        positions = response.json()
+        for row in positions:
+            row["realized_profit"] = (
+                (float(row.get("sell_price") or 0) - float(row.get("buy_price") or 0))
+                * float(row.get("quantity") or 0)
+            )
+        return {"status": "ok", "positions": positions}
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="دریافت تاریخچه معاملات ناموفق بود")
 
 
 @app.post("/portfolio")

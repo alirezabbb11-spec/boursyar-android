@@ -16,8 +16,8 @@ android {
         applicationId = "ir.boursyar.app.v3"
         minSdk = 23
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.2"
+        versionCode = 3
+        versionName = "1.0.3"
     }
 
     signingConfigs {
