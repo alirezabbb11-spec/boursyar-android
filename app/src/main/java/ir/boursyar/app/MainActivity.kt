@@ -12,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -770,6 +771,11 @@ class MainActivity : Activity() {
                                 details += "\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
                             }
                             addCard(symbol, details)
+                            val fundamental = Button(this).apply {
+                                text = "تحلیل بنیادی و ریسک عمیق"
+                                setOnClickListener { requestFundamentalEstimate(token, symbol) }
+                            }
+                            content.addView(fundamental)
                             val close = Button(this).apply {
                                 text = "ثبت فروش این سهم"
                                 setOnClickListener { showClosePositionDialog(token, id, symbol) }
@@ -795,6 +801,57 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestFundamentalEstimate(token: String, symbol: String) {
+        status.text = "در حال برآورد رایگان هزینه تحلیل $symbol..."
+        thread {
+            try {
+                val encoded = URLEncoder.encode(symbol, "UTF-8")
+                val estimate = requestJson("/analysis/fundamental/estimate?symbol=$encoded", "GET", token, null)
+                runOnUiThread {
+                    val credits = estimate.optInt("estimated_credits")
+                    val remaining = estimate.optInt("credits_remaining")
+                    val industry = estimate.optString("industry", "نامشخص")
+                    val breakdown = estimate.optJSONObject("cost_breakdown") ?: JSONObject()
+                    val detail = "صنعت: $industry\nهزینه برآوردی: $credits اعتبار\nموجودی فعلی: $remaining اعتبار\n\n" +
+                        "جزئیات: نسبت‌ها ${breakdown.optInt("ratios")}، صورت‌های مالی ${breakdown.optInt("statements_ttm")}، فروش ماهانه ${breakdown.optInt("sales_raw")}، قیمت ${breakdown.optInt("prices")}، تکنیکال ${breakdown.optInt("technical")} اعتبار.\n\n" +
+                        "این درخواست فقط برآورد رایگان بود و هنوز اعتباری مصرف نشده است. با تأیید شما تحلیل اجرا می‌شود."
+                    val builder = AlertDialog.Builder(this).setTitle("تحلیل عمیق $symbol").setMessage(detail).setNegativeButton("انصراف", null)
+                    if (estimate.optBoolean("can_run", false)) builder.setPositiveButton("شروع تحلیل") { _, _ -> runFundamentalAnalysis(token, symbol, credits) }
+                    else builder.setPositiveButton("متوجه شدم", null)
+                    builder.show()
+                }
+            } catch (e: Exception) { runOnUiThread { status.text = "برآورد هزینه ناموفق بود."; addCard("خطا", e.message ?: "خطای نامشخص") } }
+        }
+    }
+
+    private fun runFundamentalAnalysis(token: String, symbol: String, maxCredits: Int) {
+        status.text = "در حال تحلیل بنیادی، صنعت، نقدشوندگی و ریسک $symbol..."
+        thread {
+            try {
+                val body = JSONObject().put("symbol", symbol).put("max_credits", maxCredits)
+                val result = requestJson("/analysis/fundamental", "POST", token, body)
+                runOnUiThread {
+                    status.text = "گزارش تحلیل عمیق $symbol"
+                    content.removeAllViews()
+                    content.addView(Button(this).apply { text = "بازگشت به سبد سهام"; setOnClickListener { loadPortfolio() } })
+                    addCard("جمع‌بندی", result.optString("assessment", "ارزیابی دریافت شد") + "\nامتیاز بنیادی: ${result.optInt("fundamental_score")}/${result.optInt("fundamental_score_max")}\nصنعت: ${result.optString("industry", "نامشخص")}")
+                    val metrics = result.optJSONObject("metrics") ?: JSONObject()
+                    fun metric(key: String, label: String, suffix: String = ""): String = if (metrics.isNull(key)) "$label: داده موجود نیست" else "$label: ${metrics.optDouble(key)}$suffix"
+                    addCard("ارزش‌گذاری و سودآوری", metric("pe_ttm", "P/E") + "\n" + metric("ps_ttm", "P/S") + "\n" + metric("pb", "P/B") + "\n" + metric("roe_ttm_pct", "ROE", "٪") + "\n" + metric("roa_ttm_pct", "ROA", "٪") + "\n" + metric("gross_margin_ttm_pct", "حاشیه سود ناخالص", "٪") + "\n" + metric("net_margin_ttm_pct", "حاشیه سود خالص", "٪") + "\n" + metric("eps_ttm_rial", "EPS چهار فصل اخیر", " ریال"))
+                    addCard("روند فروش و کیفیت سود", metric("sales_growth_latest_vs_oldest_pct", "تغییر فروش سه ماه اخیر", "٪") + "\n" + metric("ocf_to_net_profit_ttm", "نسبت جریان نقد عملیاتی به سود") + "\n" + metric("operating_cash_flow_ttm_million_rial", "جریان نقد عملیاتی", " میلیون ریال") + "\n" + metric("debt_to_equity", "نسبت بدهی به حقوق صاحبان سهام"))
+                    addCard("نقدشوندگی و ریسک", metric("average_daily_traded_value_rial", "میانگین ارزش معاملات روزانه", " ریال") + "\n" + metric("daily_return_volatility_pct", "نوسان روزانه اخیر", "٪"))
+                    val positives = result.optJSONArray("positive_factors") ?: JSONArray()
+                    addCard("نکات مثبت", (0 until positives.length()).joinToString("\n") { "• " + positives.optString(it) }.ifBlank { "داده کافی برای تأیید نکته مثبت وجود ندارد." })
+                    val risks = result.optJSONArray("risk_flags") ?: JSONArray()
+                    addCard("هشدارهای ریسک", (0 until risks.length()).joinToString("\n") { "• " + risks.optString(it) }.ifBlank { "هشدار مشخصی استخراج نشد؛ این به معنی بی‌ریسک بودن سهم نیست." })
+                    val peers = result.optJSONArray("industry_peers") ?: JSONArray()
+                    val peerText = (0 until peers.length()).joinToString("\n") { val p = peers.optJSONObject(it) ?: JSONObject(); "• ${p.optString("symbol")} - ${p.optString("name")}" }
+                    addCard("شرکت‌های هم‌صنعت", "تعداد: ${result.optInt("industry_peer_count")}\n$peerText\nفهرست هم‌صنعتی‌هاست؛ رتبه‌بندی عددی هنوز انجام نشده است.")
+                    addCard("هزینه و تازگی داده", "برآورد: ${result.optInt("credits_estimated")} اعتبار\nمصرف واقعی: ${result.optInt("credits_charged")} اعتبار\nمانده: ${result.optString("credits_remaining", "نامشخص")}\n" + result.optString("note"))
+                }
+            } catch (e: Exception) { runOnUiThread { status.text = "تحلیل عمیق کامل نشد."; addCard("خطا", e.message ?: "خطای نامشخص") } }
+        }
+    }
     private fun showAddPositionDialog(token: String) {
         val fields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
