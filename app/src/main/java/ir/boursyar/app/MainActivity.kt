@@ -3,6 +3,14 @@ package ir.boursyar.app
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import android.graphics.Color
 import android.view.Gravity
 import android.widget.*
@@ -133,7 +141,34 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(page) })
         if (readToken().isNullOrBlank()) askPairingCode() else {
             status.text = "اتصال امن برقرار است."
+            startBackgroundPortfolioMonitoring()
+            requestNotificationPermissionIfNeeded()
             loadCredits(force = true); loadSavedSignals(); loadPortfolio()
+        }
+    }
+
+
+    private fun startBackgroundPortfolioMonitoring() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<PortfolioMonitorWorker>(1, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            PortfolioMonitorWorker.UNIQUE_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request
+        )
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val alreadyAsked = prefs.getBoolean("notification_permission_requested", false)
+        if (!alreadyAsked) {
+            prefs.edit().putBoolean("notification_permission_requested", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7401)
         }
     }
 
@@ -302,7 +337,11 @@ class MainActivity : Activity() {
             try {
                 val response = requestJson("/pair", "POST", null, JSONObject().put("pairing_code", code))
                 saveToken(response.getString("access_token"))
-                runOnUiThread { status.text = "اتصال امن برقرار شد. برای اسکن بازار، دکمه اسکن دستی را بزن." }
+                runOnUiThread {
+                    startBackgroundPortfolioMonitoring()
+                    requestNotificationPermissionIfNeeded()
+                    status.text = "اتصال امن برقرار شد. پایش پس‌زمینه سبد نیز زمان‌بندی شد."
+                }
             } catch (e: Exception) {
                 runOnUiThread {
                     status.text = "اتصال انجام نشد. کد را بررسی و دوباره وارد کنید."
