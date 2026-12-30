@@ -1,4 +1,5 @@
 import os
+import json
 import time
 fundai_cache = {}
 from datetime import datetime, date, timezone
@@ -2123,7 +2124,10 @@ def entry_stream(symbols: str = "", authorization: str = Header(default="")):
     if not supabase_url or not secret_key or not api_key:
         raise HTTPException(status_code=500, detail="تنظیمات اتصال سرور ناقص است.")
 
-    today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+    now_tehran = datetime.now(ZoneInfo("Asia/Tehran"))
+    if now_tehran.time() > datetime.strptime("13:10", "%H:%M").time():
+        raise HTTPException(status_code=409, detail="ساعت پایش صف سهام امروز تمام شده است؛ در روز معاملاتی بعد شروع کن.")
+    today = now_tehran.date().isoformat()
     try:
         signal_response = requests.get(
             f"{supabase_url}/rest/v1/signals",
@@ -2195,6 +2199,9 @@ def entry_stream(symbols: str = "", authorization: str = Header(default="")):
         raise HTTPException(status_code=502, detail=f"اتصال به جریان زنده FundAI برقرار نشد: {str(e)}")
 
     def forward_events():
+        seen_market_open = False
+        close_after_status = False
+        current_event = ""
         try:
             for line in upstream.iter_lines(decode_unicode=True, chunk_size=1):
                 if line is None:
@@ -2202,6 +2209,19 @@ def entry_stream(symbols: str = "", authorization: str = Header(default="")):
                 if isinstance(line, bytes):
                     line = line.decode("utf-8", errors="replace")
                 yield line + "\n"
+                if line.startswith("event:"):
+                    current_event = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and current_event == "status":
+                    try:
+                        status_payload = json.loads(line.split(":", 1)[1].strip())
+                        if status_payload.get("market_open") is True:
+                            seen_market_open = True
+                        elif seen_market_open:
+                            close_after_status = True
+                    except Exception:
+                        pass
+                elif line == "" and close_after_status:
+                    break
         except requests.RequestException:
             yield 'event: error\ndata: {"detail":"اتصال جریان زنده قطع شد"}\n\n'
         finally:
