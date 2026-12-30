@@ -30,6 +30,8 @@ async def restrict_public_api(request: Request, call_next):
         "/portfolio",
         "/portfolio/history",
         "/portfolio/close",
+        "/signals/performance",
+        "/evaluate-signals",
     }
     if request.url.path not in allowed_paths:
         return JSONResponse(status_code=404, content={"detail": "Not found"})
@@ -2646,7 +2648,7 @@ def evaluate_signals(token: str):
                 "%Y-%m-%d"
             ).date()
 
-            if (date.today() - signal_date).days < 35:
+            if (datetime.now(ZoneInfo("Asia/Tehran")).date() - signal_date).days < 35:
                 results.append({
                     "symbol": symbol,
                     "signal_id": signal["id"],
@@ -2982,6 +2984,62 @@ def _monitor_open_portfolio_positions(positions):
         "errors": errors,
         "detail": "پایش فقط برای نمادهای موجود در سبد انجام شد."
     }
+
+
+
+@app.get("/signals/performance")
+def get_signal_performance(authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+    supabase_url = os.getenv("SUPABASE_URL", "").strip()
+    secret_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    if not supabase_url or not secret_key:
+        raise HTTPException(status_code=500, detail="تنظیمات پایگاه داده ناقص است")
+    try:
+        response = requests.get(
+            f"{supabase_url}/rest/v1/signals",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}",
+                "Accept": "application/json"
+            },
+            params={
+                "select": "id,symbol,signal_type,signal_date,entry_price,status,return_5_days,return_10_days,return_20_days",
+                "status": "eq.completed",
+                "order": "signal_date.desc",
+                "limit": 500
+            },
+            timeout=20
+        )
+        response.raise_for_status()
+        rows = response.json()
+        metrics = {}
+        for horizon in (5, 10, 20):
+            key = f"return_{horizon}_days"
+            values = []
+            for row in rows:
+                value = row.get(key)
+                try:
+                    parsed = float(value)
+                    if math.isfinite(parsed):
+                        values.append(parsed)
+                except (TypeError, ValueError):
+                    continue
+            metrics[str(horizon)] = {
+                "sample_size": len(values),
+                "win_rate_percent": round(sum(1 for value in values if value > 0) / len(values) * 100, 2) if values else None,
+                "average_return_percent": round(sum(values) / len(values), 2) if values else None,
+                "best_return_percent": round(max(values), 2) if values else None,
+                "worst_return_percent": round(min(values), 2) if values else None
+            }
+        return {
+            "status": "ok",
+            "completed_signals": len(rows),
+            "metrics": metrics,
+            "note": "آمار بر اساس سیگنال‌های تکمیل‌شده و بازده ثبت‌شده است؛ کارمزد، صف خرید/فروش و لغزش قیمت در آن لحاظ نشده است."
+        }
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="دریافت آمار عملکرد سیگنال‌ها ناموفق بود")
 
 
 @app.get("/portfolio")
