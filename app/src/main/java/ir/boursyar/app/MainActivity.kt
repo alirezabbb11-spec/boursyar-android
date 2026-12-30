@@ -84,8 +84,12 @@ class MainActivity : Activity() {
             text = "سبد سهام من"
             setOnClickListener { loadPortfolio() }
         }
+        val performanceButton = Button(this).apply {
+            text = "گزارش عملکرد سیگنال‌ها"
+            setOnClickListener { loadSignalPerformance() }
+        }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(title); page.addView(disclaimer); page.addView(creditsStatus); page.addView(creditsButton); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(content)
+        page.addView(title); page.addView(disclaimer); page.addView(creditsStatus); page.addView(creditsButton); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(performanceButton); page.addView(content)
         setContentView(ScrollView(this).apply { addView(page) })
         if (readToken().isNullOrBlank()) askPairingCode() else {
             status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
@@ -667,6 +671,39 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             entryGeneralStatus = "خواندن داده پایش زنده ناموفق بود؛ تا دریافت داده معتبر هیچ ورود تأیید نمی‌شود."
             refreshEntryMonitorStatus()
+        }
+    }
+
+    private fun loadSignalPerformance() {
+        val token = readToken()
+        if (token.isNullOrBlank()) { askPairingCode(); return }
+        status.text = "در حال محاسبه عملکرد سیگنال‌های تکمیل‌شده..."
+        thread {
+            try {
+                val json = requestJson("/signals/performance", "GET", token, null)
+                val metrics = json.optJSONObject("metrics") ?: JSONObject()
+                runOnUiThread {
+                    status.text = "گزارش عملکرد سیگنال‌ها"
+                    content.removeAllViews()
+                    addCard("تعداد سیگنال‌های ارزیابی‌شده", json.optInt("completed_signals").toString())
+                    for (horizon in listOf("5", "10", "20")) {
+                        val item = metrics.optJSONObject(horizon) ?: continue
+                        val samples = item.optInt("sample_size")
+                        val winRate = if (item.isNull("win_rate_percent")) "داده کافی نیست" else item.optDouble("win_rate_percent").toString() + "٪"
+                        val average = if (item.isNull("average_return_percent")) "—" else item.optDouble("average_return_percent").toString() + "٪"
+                        val best = if (item.isNull("best_return_percent")) "—" else item.optDouble("best_return_percent").toString() + "٪"
+                        val worst = if (item.isNull("worst_return_percent")) "—" else item.optDouble("worst_return_percent").toString() + "٪"
+                        addCard("عملکرد پس از $horizon روز معاملاتی", "تعداد نمونه: $samples\nنرخ بازده مثبت: $winRate\nمیانگین بازده: $average\nبهترین بازده: $best\nبدترین بازده: $worst")
+                    }
+                    addCard("محدودیت گزارش", json.optString("note"))
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "دریافت گزارش عملکرد ناموفق بود."
+                    content.removeAllViews()
+                    addCard("خطا", e.message ?: "خطای نامشخص")
+                }
+            }
         }
     }
 
