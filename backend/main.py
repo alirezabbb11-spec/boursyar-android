@@ -252,11 +252,60 @@ def get_fundai_credit_status(authorization: str = Header(default="")):
         credits = account.get("credits")
         if credits is None:
             raise ValueError("موجودی اعتبار در پاسخ FundAI موجود نیست")
+
+        # FundAI's used_today is a request counter, not consumed credits.
+        # The free /usage/ endpoint is the authoritative daily credit ledger.
+        usage_today_credits = None
+        usage_today_calls = None
+        usage_today_charged_calls = None
+        usage_today_errors = None
+        usage_by_dataset = []
+        usage_status = "unavailable"
+        try:
+            usage_response = requests.get(
+                "https://fundai.ir/api/data/v1/usage/",
+                headers={"Authorization": f"Bearer {api_key}"},
+                params={"days": 1},
+                timeout=15
+            )
+            usage_response.raise_for_status()
+            usage_payload = usage_response.json()
+            usage_rows = usage_payload.get("data") or []
+            today_tehran = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+            today_rows = [
+                row for row in usage_rows
+                if isinstance(row, dict) and row.get("date") == today_tehran
+            ]
+            usage_today_credits = sum(int(row.get("credits") or 0) for row in today_rows)
+            usage_today_calls = sum(int(row.get("calls") or 0) for row in today_rows)
+            usage_today_charged_calls = sum(int(row.get("charged_calls") or 0) for row in today_rows)
+            usage_today_errors = sum(int(row.get("errors") or 0) for row in today_rows)
+            usage_by_dataset = [
+                {
+                    "dataset": row.get("dataset") or "رایگان/نامشخص",
+                    "calls": int(row.get("calls") or 0),
+                    "charged_calls": int(row.get("charged_calls") or 0),
+                    "credits": int(row.get("credits") or 0),
+                    "errors": int(row.get("errors") or 0)
+                }
+                for row in today_rows
+            ]
+            usage_status = "ok"
+        except Exception:
+            # Keep the live balance available even if the free usage ledger is temporarily unavailable.
+            pass
+
         return {
             "status": "ok",
             "credits": credits,
             "used_today": account.get("used_today"),
-            "tier": account.get("tier"),
+            "usage_today_credits": usage_today_credits,
+            "usage_today_calls": usage_today_calls,
+            "usage_today_charged_calls": usage_today_charged_calls,
+            "usage_today_errors": usage_today_errors,
+            "usage_by_dataset": usage_by_dataset,
+            "usage_status": usage_status,
+            "tier": (account.get("limits") or {}).get("tier"),
             "checked_at": datetime.now(timezone.utc).isoformat()
         }
     except Exception:

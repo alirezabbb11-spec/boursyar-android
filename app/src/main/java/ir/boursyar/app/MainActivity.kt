@@ -93,9 +93,11 @@ class MainActivity : Activity() {
         val lastChecked = prefs.getLong("fundai_credits_checked_at", 0L)
         val cachedCredits = prefs.getInt("fundai_credits_value", -1)
         if (!force && cachedCredits >= 0 && now - lastChecked < 15 * 60 * 1000L) {
-            val used = prefs.getInt("fundai_used_today", -1)
-            creditsStatus.text = "اعتبار FundAI: $cachedCredits" +
-                (if (used >= 0) " | مصرف امروز: $used" else "") +
+            val calls = prefs.getInt("fundai_used_today", -1)
+            val spent = prefs.getInt("fundai_usage_credits_today", -1)
+            creditsStatus.text = "اعتبار باقی‌مانده FundAI: $cachedCredits" +
+                (if (spent >= 0) "\nاعتبار مصرف‌شده امروز: $spent" else "\nگزارش مصرف اعتباری امروز در دسترس نیست") +
+                (if (calls >= 0) "\nتعداد درخواست امروز: $calls" else "") +
                 "\nآخرین بررسی: داده ذخیره‌شده (کمتر از ۱۵ دقیقه)"
             return
         }
@@ -109,16 +111,32 @@ class MainActivity : Activity() {
                     throw Exception(json.optString("detail", "وضعیت اعتبار نامشخص است"))
                 }
                 val credits = json.optInt("credits", -1)
-                val used = json.optInt("used_today", -1)
+                val calls = json.optInt("used_today", -1)
+                val spent = json.optInt("usage_today_credits", -1)
+                val usageCalls = json.optInt("usage_today_calls", -1)
+                val usageStatus = json.optString("usage_status", "unavailable")
                 prefs.edit()
                     .putInt("fundai_credits_value", credits)
-                    .putInt("fundai_used_today", used)
+                    .putInt("fundai_used_today", calls)
+                    .putInt("fundai_usage_credits_today", if (usageStatus == "ok") spent else -1)
                     .putLong("fundai_credits_checked_at", System.currentTimeMillis())
                     .apply()
+                val breakdown = StringBuilder()
+                val datasets = json.optJSONArray("usage_by_dataset") ?: org.json.JSONArray()
+                for (i in 0 until datasets.length()) {
+                    val item = datasets.optJSONObject(i) ?: continue
+                    val dataset = item.optString("dataset", "نامشخص")
+                    val datasetCredits = item.optInt("credits", 0)
+                    if (datasetCredits > 0) {
+                        breakdown.append("\n").append(dataset).append(": ").append(datasetCredits).append(" اعتبار")
+                    }
+                }
                 runOnUiThread {
                     creditsButton.isEnabled = true
                     creditsStatus.text = "اعتبار باقی‌مانده FundAI: $credits" +
-                        (if (used >= 0) "\nمصرف امروز: $used" else "") +
+                        (if (usageStatus == "ok" && spent >= 0) "\nاعتبار مصرف‌شده امروز: $spent" else "\nگزارش مصرف اعتباری امروز در دسترس نیست") +
+                        (if (calls >= 0) "\nتعداد درخواست امروز: $calls" else "") +
+                        breakdown.toString() +
                         (if (credits <= 10) "\nهشدار: اعتبار کم است؛ اسکن کامل بازار را اجرا نکن." else "")
                 }
             } catch (e: Exception) {
@@ -195,7 +213,7 @@ class MainActivity : Activity() {
     private fun requestJson(path: String, method: String, token: String?, body: JSONObject?): JSONObject {
         val conn = URL(Config.BASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection
         conn.connectTimeout = 20000
-        conn.readTimeout = 60000
+        conn.readTimeout = 180000 // Allow up to 3 minutes for a full-market scan response
         conn.requestMethod = method
         conn.setRequestProperty("Accept", "application/json")
         if (token != null) conn.setRequestProperty("Authorization", "Bearer " + token)
