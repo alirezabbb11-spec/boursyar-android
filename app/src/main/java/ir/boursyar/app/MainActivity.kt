@@ -489,12 +489,13 @@ class MainActivity : Activity() {
             val message = when {
                 entryMarketStale -> "$symbol: داده عرضه و تقاضا تازه نیست؛ هیچ ورود تأیید نمی‌شود."
                 !entryMarketOpen || !sessionOpen -> "$symbol: نماد در حال معامله نیست؛ منتظر باز شدن بازار می‌مانیم."
-                buyQueue == JSONObject.NULL || buyQueue == null ->
-                    "$symbol: وضعیت صف هنوز مشخص نیست؛ برای احتیاط ورود نکن."
                 buyQueue == true ->
                     "$symbol: صف خرید هنوز قفل است؛ منتظر می‌مانیم."
                 asks.length() == 0 ->
-                    "$symbol: صف خرید باز شده، اما فعلاً سفارش فروش قابل مشاهده نیست."
+                    if (buyQueue == JSONObject.NULL || buyQueue == null)
+                        "$symbol: وضعیت صف هنوز مشخص نیست و فروشنده‌ای دیده نمی‌شود؛ برای احتیاط ورود نکن."
+                    else
+                        "$symbol: صف خرید باز شده، اما فعلاً سفارش فروش قابل مشاهده نیست."
                 else -> {
                     val bestAsk = asks.optJSONObject(0)?.optDouble("price_rial", 0.0) ?: 0.0
                     val premium = if (entryPrice > 0) (bestAsk / entryPrice - 1.0) * 100.0 else 999.0
