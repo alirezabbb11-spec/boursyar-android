@@ -28,6 +28,12 @@ class MainActivity : Activity() {
     private lateinit var creditsButton: Button
     private val prefs by lazy { getSharedPreferences("boursyar_secure", Context.MODE_PRIVATE) }
     private val alias = "boursyar_access_token_key"
+    @Volatile private var entryMonitorRunning = false
+    @Volatile private var entryStreamConnection: HttpURLConnection? = null
+    @Volatile private var entryMarketOpen = false
+    @Volatile private var entryMarketStale = false
+    private var entryMonitorButton: Button? = null
+    private var entryStatusText: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,6 +86,13 @@ class MainActivity : Activity() {
             status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
             loadCredits(force = false)
         }
+    }
+
+    override fun onDestroy() {
+        entryMonitorRunning = false
+        try { entryStreamConnection?.disconnect() } catch (_: Exception) {}
+        entryStreamConnection = null
+        super.onDestroy()
     }
 
     private fun loadCredits(force: Boolean) {
@@ -234,6 +247,10 @@ class MainActivity : Activity() {
         try {
             val json = requestJson("/signals", "GET", token, null)
             val rows = json.optJSONArray("signals") ?: JSONArray()
+            val queueCandidates = mutableListOf<Pair<String, Long>>()
+            val todayTehran = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("Asia/Tehran")
+            }.format(java.util.Date())
             runOnUiThread {
                 refresh.isEnabled = true
                 status.text = when (scanStatus) {
@@ -279,6 +296,13 @@ class MainActivity : Activity() {
                     } else when (r.optString("status")) {
                         "pending" -> "در انتظار ارزیابی"; "completed" -> "ارزیابی تکمیل شده"; else -> r.optString("status")
                     }
+                    if (
+                        r.optString("signal_type") == "buy" &&
+                        r.optString("status") == "pending" &&
+                        r.optString("signal_date") == todayTehran
+                    ) {
+                        queueCandidates.add(Pair(r.optString("symbol"), r.optLong("entry_price")))
+                    }
                     val headingPrefix = if (scanStatus == "blocked") "سابقه ذخیره‌شده | " else ""
                     addCard(
                         headingPrefix + r.optString("symbol") + " - " + signalType,
@@ -287,6 +311,20 @@ class MainActivity : Activity() {
                         "\nامتیاز: " + r.optInt("score") + "/15" +
                         "\nوضعیت: " + signalStatus + "\n\n" + reasonText
                     )
+                }
+                if (queueCandidates.isNotEmpty()) {
+                    val monitorButton = Button(this).apply {
+                        text = "شروع پایش زنده صف و قیمت (حدود ۱ اعتبار برای ۱ تا ۵ نماد در روز)"
+                        setOnClickListener {
+                            if (entryMonitorRunning) {
+                                stopEntryMonitor("پایش زنده متوقف شد.")
+                            } else {
+                                startEntryMonitor(queueCandidates.toList())
+                            }
+                        }
+                    }
+                    entryMonitorButton = monitorButton
+                    content.addView(monitorButton)
                 }
             }
         } catch (e: Exception) {
@@ -298,6 +336,192 @@ class MainActivity : Activity() {
         }
     }
 
+
+
+    private fun stopEntryMonitor(message: String) {
+        entryMonitorRunning = false
+        try { entryStreamConnection?.disconnect() } catch (_: Exception) {}
+        entryStreamConnection = null
+        runOnUiThread {
+            entryMonitorButton?.text = "شروع دوباره پایش زنده صف خرید"
+            if (message.isNotBlank()) {
+                entryStatusText?.text = message
+            }
+        }
+    }
+
+    private fun startEntryMonitor(candidates: List<Pair<String, Long>>) {
+        val token = readToken()
+        if (token.isNullOrBlank()) { askPairingCode(); return }
+        if (candidates.isEmpty() || candidates.size > 5) {
+            addCard("پایش صف خرید", "برای کنترل هزینه، حداکثر ۵ نماد در هر نوبت پشتیبانی می‌شود.")
+            return
+        }
+
+        entryMarketOpen = false
+        entryMarketStale = false
+        entryMonitorRunning = true
+        entryMonitorButton?.text = "توقف پایش زنده صف خرید"
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 16, 18, 16)
+            setBackgroundColor(Color.WHITE)
+        }
+        val heading = TextView(this).apply {
+            text = "پایش زنده صف خرید"
+            textSize = 18f
+            setTextColor(Color.rgb(20, 70, 110))
+        }
+        val detail = TextView(this).apply {
+            text = "در حال اتصال امن به داده عرضه و تقاضا..."
+            textSize = 14f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 8, 0, 0)
+        }
+        statusCard.addView(heading)
+        statusCard.addView(detail)
+        val lp = LinearLayout.LayoutParams(-1, -2)
+        lp.setMargins(0, 10, 0, 0)
+        content.addView(statusCard, lp)
+        entryStatusText = detail
+
+        thread {
+            try {
+                val symbols = candidates.joinToString(",") { it.first }
+                val encoded = java.net.URLEncoder.encode(symbols, "UTF-8")
+                val conn = URL(Config.BASE_URL.trimEnd('/') + "/entry-stream?symbols=" + encoded)
+                    .openConnection() as HttpURLConnection
+                entryStreamConnection = conn
+                conn.connectTimeout = 20000
+                conn.readTimeout = 0
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("Accept", "text/event-stream")
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                conn.setRequestProperty("Authorization", "Bearer " + token)
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val error = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
+                    throw Exception(error)
+                }
+
+                var eventName = "message"
+                val data = StringBuilder()
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    while (entryMonitorRunning) {
+                        val line = reader.readLine() ?: break
+                        when {
+                            line.startsWith("event:") -> eventName = line.substringAfter(":").trim()
+                            line.startsWith("data:") -> {
+                                if (data.isNotEmpty()) data.append("\n")
+                                data.append(line.substringAfter(":").trim())
+                            }
+                            line.isEmpty() -> {
+                                if (data.isNotEmpty()) {
+                                    val payload = data.toString()
+                                    handleEntryStreamEvent(eventName, payload, candidates)
+                                }
+                                eventName = "message"
+                                data.clear()
+                            }
+                        }
+                    }
+                }
+                if (entryMonitorRunning) {
+                    runOnUiThread {
+                        entryStatusText?.text = "اتصال پایش زنده پایان یافت؛ برای ادامه دوباره آن را شروع کن."
+                    }
+                }
+            } catch (e: Exception) {
+                if (entryMonitorRunning) {
+                    val detail = e.message ?: "خطای نامشخص"
+                    runOnUiThread {
+                        entryStatusText?.text = "پایش زنده برقرار نشد: $detail\nهیچ سفارشی ثبت نشده است."
+                    }
+                }
+            } finally {
+                entryMonitorRunning = false
+                try { entryStreamConnection?.disconnect() } catch (_: Exception) {}
+                entryStreamConnection = null
+                runOnUiThread {
+                    entryMonitorButton?.text = "شروع دوباره پایش زنده صف خرید"
+                }
+            }
+        }
+    }
+
+    private fun handleEntryStreamEvent(
+        eventName: String,
+        rawData: String,
+        candidates: List<Pair<String, Long>>
+    ) {
+        try {
+            val payload = JSONObject(rawData)
+            if (eventName == "error") {
+                val detail = payload.optString("detail", payload.optString("error", "خطای جریان زنده"))
+                runOnUiThread { entryStatusText?.text = "خطای پایش زنده: $detail" }
+                return
+            }
+            if (eventName == "status") {
+                val marketOpen = payload.optBoolean("market_open", false)
+                val staleValue = payload.opt("stale")
+                val stale = staleValue == true || (staleValue is String && staleValue.isNotBlank() && staleValue != "false")
+                entryMarketOpen = marketOpen
+                entryMarketStale = stale
+                val delay = payload.optInt("delay_minutes", 1)
+                val message = when {
+                    stale -> "داده عرضه و تقاضا تازه نیست؛ هیچ وضعیت ورود صادر نمی‌شود."
+                    !marketOpen -> "بازار هنوز باز نیست یا ساعت معاملات تمام شده است؛ پایش در انتظار داده بازار است."
+                    else -> "اتصال برقرار است؛ تأخیر داده حدود $delay دقیقه است. در انتظار تغییر صف نمادها..."
+                }
+                runOnUiThread { entryStatusText?.text = message }
+                return
+            }
+            if (eventName != "depth") return
+
+            val symbol = payload.optString("symbol")
+            val entryPrice = candidates.firstOrNull { it.first == symbol }?.second ?: 0L
+            val buyQueue = payload.opt("buy_queue")
+            val asks = payload.optJSONArray("asks") ?: JSONArray()
+            val bidValue = payload.optDouble("bid_value_rial", 0.0)
+            val askValue = payload.optDouble("ask_value_rial", 0.0)
+            val readAt = payload.optString("read_at_jalali_time", payload.optString("read_at", "نامشخص"))
+            val sessionOpen = payload.optBoolean("session_open", entryMarketOpen)
+            val message = when {
+                entryMarketStale -> "$symbol: داده عرضه و تقاضا تازه نیست؛ هیچ ورود تأیید نمی‌شود."
+                !entryMarketOpen || !sessionOpen -> "$symbol: نماد در حال معامله نیست؛ منتظر باز شدن بازار می‌مانیم."
+                buyQueue == true ->
+                    "$symbol: صف خرید هنوز قفل است؛ منتظر می‌مانیم."
+                asks.length() == 0 ->
+                    if (buyQueue == JSONObject.NULL || buyQueue == null)
+                        "$symbol: وضعیت صف هنوز مشخص نیست و فروشنده‌ای دیده نمی‌شود؛ برای احتیاط ورود نکن."
+                    else
+                        "$symbol: صف خرید باز شده، اما فعلاً سفارش فروش قابل مشاهده نیست."
+                else -> {
+                    val bestAsk = asks.optJSONObject(0)?.optDouble("price_rial", 0.0) ?: 0.0
+                    val premium = if (entryPrice > 0) (bestAsk / entryPrice - 1.0) * 100.0 else 999.0
+                    val ratio = if (askValue > 0) bidValue / askValue else if (bidValue > 0) 99.0 else 0.0
+                    when {
+                        bestAsk <= 0 -> "$symbol: قیمت بهترین فروشنده معتبر نیست؛ ورود تأیید نشد."
+                        premium > 1.0 -> "$symbol: صف باز شده، اما بهترین فروشنده " + bestAsk.toLong() + " ریال است؛ " + String.format(java.util.Locale.US, "%.2f", premium) + "٪ بالاتر از قیمت سیگنال. فعلاً صبر."
+                        ratio < 1.0 -> "$symbol: صف باز شده، اما ارزش سفارش‌های خرید هنوز از فروش کمتر است؛ ورود تأیید نشد."
+                        else -> "$symbol: شرایط اولیه ورود برقرار است. بهترین عرضه " +
+                            bestAsk.toLong() + " ریال، فاصله از قیمت سیگنال " +
+                            String.format(java.util.Locale.US, "%.2f", premium) +
+                            "٪ و نسبت ارزش خرید به فروش " +
+                            String.format(java.util.Locale.US, "%.2f", ratio) +
+                            " است. پیش از سفارش، خودت تابلو را هم بررسی کن."
+                    }
+                }
+            }
+            runOnUiThread {
+                entryStatusText?.text = "$message\nآخرین داده: $readAt\nاین پایش فقط هشدار تحلیلی است و هیچ سفارشی ثبت نمی‌کند."
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                entryStatusText?.text = "خواندن داده پایش زنده ناموفق بود؛ تا دریافت داده معتبر هیچ ورود تأیید نمی‌شود."
+            }
+        }
+    }
 
     private fun loadPortfolio(showHistory: Boolean = false) {
         val token = readToken()
