@@ -723,6 +723,12 @@ class MainActivity : Activity() {
                                 details += "\nقیمت روز: ${currentPrice.toLong()} ریال\nبازده فعلی: $pnl٪"
                                 details += "\nتاریخ داده: " + row.optString("market_date_jalali", row.optString("market_date", "نامشخص"))
                                 details += "\nوضعیت: " + row.optString("alert_text", "اطلاعات پایش دریافت شد.")
+                                details += "\nقدرت هشدار فروش: " + row.optInt("sell_score", 0) + "/" + row.optInt("sell_score_max", 12)
+                                details += "\nدلایل ارزیابی: " + row.optString("sell_reasons_text", "—")
+                                val marketAge = row.optInt("market_age_days", -1)
+                                if (marketAge >= 0) details += "\nقدمت داده: $marketAge روز"
+                                val exitReference = row.optDouble("exit_reference_price_rial", 0.0)
+                                if (exitReference > 0) details += "\nقیمت مرجع حد ثبت‌شده: ${exitReference.toLong()} ریال"
                             } else {
                                 details += "\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
                             }
