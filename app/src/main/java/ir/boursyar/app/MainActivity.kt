@@ -85,12 +85,8 @@ class MainActivity : Activity() {
             text = "سبد سهام من"
             setOnClickListener { loadPortfolio() }
         }
-        val performanceButton = Button(this).apply {
-            text = "گزارش عملکرد سیگنال‌ها"
-            setOnClickListener { loadSignalPerformance() }
-        }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(title); page.addView(disclaimer); page.addView(creditsStatus); page.addView(creditsButton); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(performanceButton); page.addView(content)
+        page.addView(title); page.addView(disclaimer); page.addView(creditsStatus); page.addView(creditsButton); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(content)
         setContentView(ScrollView(this).apply { addView(page) })
         if (readToken().isNullOrBlank()) askPairingCode() else {
             status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
@@ -682,73 +678,31 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadSignalPerformance() {
+    private fun loadPortfolio() {
         val token = readToken()
         if (token.isNullOrBlank()) { askPairingCode(); return }
-        status.text = "در حال محاسبه عملکرد سیگنال‌های تکمیل‌شده..."
-        thread {
-            try {
-                val json = requestJson("/signals/performance", "GET", token, null)
-                val metrics = json.optJSONObject("metrics") ?: JSONObject()
-                runOnUiThread {
-                    status.text = "گزارش عملکرد سیگنال‌ها"
-                    content.removeAllViews()
-                    addCard("تعداد سیگنال‌های ارزیابی‌شده", json.optInt("completed_signals").toString())
-                    for (horizon in listOf("5", "10", "20")) {
-                        val item = metrics.optJSONObject(horizon) ?: continue
-                        val samples = item.optInt("sample_size")
-                        val winRate = if (item.isNull("win_rate_percent")) "داده کافی نیست" else item.optDouble("win_rate_percent").toString() + "٪"
-                        val average = if (item.isNull("average_return_percent")) "—" else item.optDouble("average_return_percent").toString() + "٪"
-                        val best = if (item.isNull("best_return_percent")) "—" else item.optDouble("best_return_percent").toString() + "٪"
-                        val worst = if (item.isNull("worst_return_percent")) "—" else item.optDouble("worst_return_percent").toString() + "٪"
-                        addCard("عملکرد پس از $horizon روز معاملاتی", "تعداد نمونه: $samples\nنرخ بازده مثبت: $winRate\nمیانگین بازده: $average\nبهترین بازده: $best\nبدترین بازده: $worst")
-                    }
-                    addCard("محدودیت گزارش", json.optString("note"))
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    status.text = "دریافت گزارش عملکرد ناموفق بود."
-                    content.removeAllViews()
-                    addCard("خطا", e.message ?: "خطای نامشخص")
-                }
-            }
-        }
-    }
-
-    private fun loadPortfolio(showHistory: Boolean = false) {
-        val token = readToken()
-        if (token.isNullOrBlank()) { askPairingCode(); return }
-        status.text = if (showHistory) "در حال دریافت تاریخچه معاملات..." else "در حال دریافت سبد سهام..."
+        status.text = "در حال دریافت سبد سهام..."
         portfolioButton.isEnabled = false
         thread {
             try {
-                val path = if (showHistory) "/portfolio/history" else "/portfolio"
-                val json = requestJson(path, "GET", token, null)
+                val json = requestJson("/portfolio", "GET", token, null)
                 val rows = json.optJSONArray("positions") ?: JSONArray()
                 val monitor = json.optJSONObject("portfolio_monitor")
                 runOnUiThread {
                     portfolioButton.isEnabled = true
-                    status.text = if (showHistory) "تاریخچه معاملات؛ تعداد: ${rows.length()}" else "سبد سهام فعال؛ تعداد موقعیت‌ها: ${rows.length()}"
+                    status.text = "سبد سهام فعال؛ تعداد موقعیت‌ها: ${rows.length()}"
                     content.removeAllViews()
 
-                    val navigation = Button(this).apply {
-                        text = if (showHistory) "بازگشت به سبد فعال" else "مشاهده تاریخچه معاملات"
-                        setOnClickListener { loadPortfolio(!showHistory) }
+                    if (monitor != null) {
+                        addCard("پایش هوشمند سبد", monitor.optString("detail", "وضعیت پایش دریافت شد."))
                     }
-                    content.addView(navigation)
-
-                    if (!showHistory) {
-                        if (monitor != null) {
-                            addCard("پایش هوشمند سبد", monitor.optString("detail", "وضعیت پایش دریافت شد."))
-                        }
-                        val add = Button(this).apply {
-                            text = "ثبت خرید جدید"
-                            setOnClickListener { showAddPositionDialog(token) }
-                        }
-                        content.addView(add)
-                        if (rows.length() == 0) addCard("سبد خالی است", "موقعیت‌های فعال پس از ثبت خرید در این بخش نمایش داده می‌شوند.")
-                    } else if (rows.length() == 0) {
-                        addCard("تاریخچه خالی است", "پس از ثبت فروش، معاملات بسته‌شده در این بخش نمایش داده می‌شوند.")
+                    val add = Button(this).apply {
+                        text = "ثبت خرید جدید"
+                        setOnClickListener { showAddPositionDialog(token) }
+                    }
+                    content.addView(add)
+                    if (rows.length() == 0) {
+                        addCard("سبد خالی است", "موقعیت‌های فعال پس از ثبت خرید در این بخش نمایش داده می‌شوند.")
                     }
 
                     for (i in 0 until rows.length()) {
@@ -759,58 +713,48 @@ class MainActivity : Activity() {
                         val buy = row.optString("buy_price")
                         val stop = row.optString("stop_loss_price", "—").ifBlank { "—" }
                         val target = row.optString("target_price", "—").ifBlank { "—" }
-                        var details = "تعداد: $quantity\nقیمت خرید: $buy ریال\nحد ضرر ثبت‌شده: $stop\nهدف قیمت ثبت‌شده: $target"
-
-                        if (!showHistory) {
-                            val currentPrice = row.optDouble("current_price_rial", 0.0)
-                            if (currentPrice > 0) {
-                                val pnl = row.optDouble("profit_loss_percent", 0.0)
-                                details += "\nقیمت روز: ${currentPrice.toLong()} ریال\nبازده فعلی: $pnl٪"
-                                details += "\nتاریخ داده: " + row.optString("market_date_jalali", row.optString("market_date", "نامشخص"))
-                                details += "\nوضعیت: " + row.optString("alert_text", "اطلاعات پایش دریافت شد.")
-                                details += "\nقدرت هشدار فروش: " + row.optInt("sell_score", 0) + "/" + row.optInt("sell_score_max", 12)
-                                details += "\nدلایل ارزیابی: " + row.optString("sell_reasons_text", "—")
-                                val marketAge = row.optInt("market_age_days", -1)
-                                if (marketAge >= 0) details += "\nقدمت داده: $marketAge روز"
-                                val exitReference = row.optDouble("exit_reference_price_rial", 0.0)
-                                if (exitReference > 0) {
-                                    val source = row.optString("exit_reference_source")
-                                    val label = when (source) {
-                                        "atr_2x" -> "حد محافظتی پویا بر پایه ۲ برابر ATR"
-                                        "user_stop" -> "حد ضرر ثبت‌شده"
-                                        "user_target" -> "هدف قیمت ثبت‌شده"
-                                        else -> "قیمت مرجع خروج"
-                                    }
-                                    details += "\n$label: ${exitReference.toLong()} ریال"
+                        var details = "تعداد: $quantity\\nقیمت خرید: $buy ریال\\nحد ضرر ثبت‌شده: $stop\\nهدف قیمت ثبت‌شده: $target"
+                        val currentPrice = row.optDouble("current_price_rial", 0.0)
+                        if (currentPrice > 0) {
+                            val pnl = row.optDouble("profit_loss_percent", 0.0)
+                            details += "\\nقیمت روز: ${currentPrice.toLong()} ریال\\nبازده فعلی: $pnl٪"
+                            details += "\\nتاریخ داده: " + row.optString("market_date_jalali", row.optString("market_date", "نامشخص"))
+                            details += "\\nوضعیت: " + row.optString("alert_text", "اطلاعات پایش دریافت شد.")
+                            details += "\\nقدرت هشدار فروش: " + row.optInt("sell_score", 0) + "/" + row.optInt("sell_score_max", 12)
+                            details += "\\nدلایل ارزیابی: " + row.optString("sell_reasons_text", "—")
+                            val marketAge = row.optInt("market_age_days", -1)
+                            if (marketAge >= 0) details += "\\nقدمت داده: $marketAge روز"
+                            val exitReference = row.optDouble("exit_reference_price_rial", 0.0)
+                            if (exitReference > 0) {
+                                val source = row.optString("exit_reference_source")
+                                val label = when (source) {
+                                    "atr_2x" -> "حد محافظتی پویا بر پایه ۲ برابر ATR"
+                                    "user_stop" -> "حد ضرر ثبت‌شده"
+                                    "user_target" -> "هدف قیمت ثبت‌شده"
+                                    else -> "قیمت مرجع خروج"
                                 }
-                            } else {
-                                details += "\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
+                                details += "\\n$label: ${exitReference.toLong()} ریال"
                             }
-                            addCard(symbol, details)
-                            val fundamental = Button(this).apply {
-                                text = "تحلیل بنیادی و ریسک عمیق"
-                                setOnClickListener { requestFundamentalEstimate(token, symbol) }
-                            }
-                            content.addView(fundamental)
-                            val close = Button(this).apply {
-                                text = "ثبت فروش این سهم"
-                                setOnClickListener { showClosePositionDialog(token, id, symbol) }
-                            }
-                            content.addView(close)
                         } else {
-                            val sellPrice = row.optDouble("sell_price", 0.0)
-                            val profit = (sellPrice - row.optDouble("buy_price")) * row.optDouble("quantity")
-                            details += "\nقیمت فروش: ${sellPrice.toLong()} ریال"
-                            details += "\nتاریخ فروش: " + row.optString("sell_date", "نامشخص")
-                            addCard(symbol + " - معامله بسته‌شده", details)
-                            addCard("نتیجه معامله", "سود/زیان تحقق‌یافته: " + profit.toLong() + " ریال")
+                            details += "\\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
                         }
+                        addCard(symbol, details)
+                        val fundamental = Button(this).apply {
+                            text = "تحلیل بنیادی و ریسک عمیق"
+                            setOnClickListener { requestFundamentalEstimate(token, symbol) }
+                        }
+                        content.addView(fundamental)
+                        val close = Button(this).apply {
+                            text = "ثبت فروش این سهم"
+                            setOnClickListener { showClosePositionDialog(token, id, symbol) }
+                        }
+                        content.addView(close)
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     portfolioButton.isEnabled = true
-                    status.text = if (showHistory) "دریافت تاریخچه معاملات ناموفق بود." else "دریافت سبد سهام ناموفق بود."
+                    status.text = "دریافت سبد سهام ناموفق بود."
                     addCard("خطا", e.message ?: "خطای نامشخص")
                 }
             }
