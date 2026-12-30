@@ -2125,7 +2125,7 @@ def entry_stream(symbols: str = "", authorization: str = Header(default="")):
         raise HTTPException(status_code=500, detail="تنظیمات اتصال سرور ناقص است.")
 
     now_tehran = datetime.now(ZoneInfo("Asia/Tehran"))
-    if now_tehran.time() > datetime.strptime("13:10", "%H:%M").time():
+    if now_tehran.strftime("%H:%M") > "13:10":
         raise HTTPException(status_code=409, detail="ساعت پایش صف سهام امروز تمام شده است؛ در روز معاملاتی بعد شروع کن.")
     today = now_tehran.date().isoformat()
     try:
