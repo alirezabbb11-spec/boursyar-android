@@ -46,71 +46,75 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(16, 20, 16, 20)
-            setBackgroundColor(Color.rgb(250, 248, 243))
+            setPadding(dp(16), dp(18), dp(16), dp(24))
+            setBackgroundColor(Color.rgb(246, 243, 235))
         }
-        val header = TextView(this).apply {
-            text = "بورس‌یار"
-            textSize = 28f
-            setTextColor(Color.WHITE)
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(16, 24, 16, 24)
-            setBackgroundColor(Color.rgb(8, 29, 66))
+            setPadding(dp(18), dp(24), dp(18), dp(22))
+            background = roundedBackground(Color.rgb(8, 29, 66), Color.rgb(190, 145, 55), 24, 1)
         }
+        brand.addView(TextView(this).apply {
+            text = "بورس‌یار"; textSize = 29f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(239, 195, 104)); gravity = Gravity.CENTER
+        })
+        brand.addView(TextView(this).apply {
+            text = "دیده‌بان هوشمند سرمایه‌گذاری"; textSize = 13f
+            setTextColor(Color.rgb(242, 238, 226)); gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, 0)
+        })
+        page.addView(brand, LinearLayout.LayoutParams(-1, -2))
         status = TextView(this).apply {
-            text = "در حال آماده‌سازی اتصال امن..."
-            textSize = 12f
+            text = "در حال آماده‌سازی اتصال امن..."; textSize = 12f
             setTextColor(Color.rgb(70, 75, 88))
-            setPadding(4, 8, 4, 8)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBackground(Color.rgb(255, 253, 248), Color.rgb(226, 218, 202), 14, 1)
         }
-
+        val statusLp = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(10), 0, dp(12)) }
+        page.addView(status, statusLp)
         creditsStatus = TextView(this).apply {
-            text = "در حال دریافت اعتبار فاندای..."
-            textSize = 16f
-            setTextColor(Color.rgb(8, 29, 66))
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 18, 16, 18)
-            setBackgroundColor(Color.WHITE)
+            text = "در حال دریافت اعتبار فاندای..."; textSize = 15f
+            setTextColor(Color.rgb(8, 29, 66)); gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(15), dp(8), dp(15))
         }
         creditsButton = Button(this).apply {
-            text = "↻"
-            textSize = 22f
-            setTextColor(Color.rgb(150, 103, 20))
+            text = "↻"; textSize = 20f; setTextColor(Color.rgb(8, 29, 66))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(239, 195, 104))
             setOnClickListener { loadCredits(force = true) }
         }
         val creditRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 8, 8, 8)
-            setBackgroundColor(Color.WHITE)
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBackground(Color.rgb(255, 253, 248), Color.rgb(226, 218, 202), 18, 1)
             addView(creditsStatus, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(creditsButton, LinearLayout.LayoutParams(56, 56))
+            addView(creditsButton, LinearLayout.LayoutParams(dp(52), dp(48)))
         }
-        addPanel(page, "فاندای", creditRow)
-
+        addPanel(page, "اعتبار و وضعیت فاندای", creditRow)
         refresh = Button(this).apply {
-            text = "اسکن دستی بازار  ⌕"
-            textSize = 17f
+            text = "اسکن دستی بازار   ⌕"; textSize = 16f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             setTextColor(Color.rgb(8, 29, 66))
-            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(245, 220, 171)))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(239, 195, 104))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             setOnClickListener { startDailyScan() }
         }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(10, 4, 10, 8)
+            setPadding(dp(2), dp(8), dp(2), dp(4))
         }
         val scanBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(refresh)
+            addView(refresh, LinearLayout.LayoutParams(-1, dp(52)))
             addView(content)
         }
-        addPanel(page, "اسکن دستی بازار", scanBody)
-
+        addPanel(page, "سیگنال‌ها و فرصت‌های بازار", scanBody)
         portfolioButton = Button(this).apply {
-            text = "افزودن نماد جدید  +"
-            textSize = 16f
+            text = "＋   افزودن نماد به سبد پایش"; textSize = 15f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             setTextColor(Color.rgb(8, 29, 66))
-            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(239, 199, 119)))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(239, 195, 104))
             setOnClickListener {
                 val token = readToken()
                 if (token.isNullOrBlank()) askPairingCode() else showAddPositionDialog(token)
@@ -118,43 +122,49 @@ class MainActivity : Activity() {
         }
         portfolioContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(8, 4, 8, 8)
+            setPadding(dp(2), dp(4), dp(2), dp(6))
         }
         val portfolioBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(portfolioContainer)
-            addView(portfolioButton)
+            addView(portfolioButton, LinearLayout.LayoutParams(-1, dp(52)))
         }
         addPanel(page, "سبد پایش من", portfolioBody)
-
-        page.addView(status)
-        setContentView(ScrollView(this).apply { addView(page) })
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(page) })
         if (readToken().isNullOrBlank()) askPairingCode() else {
             status.text = "اتصال امن برقرار است."
-            loadCredits(force = true)
-            loadSavedSignals()
-            loadPortfolio()
+            loadCredits(force = true); loadSavedSignals(); loadPortfolio()
         }
     }
 
     private fun addPanel(parent: LinearLayout, heading: String, body: android.view.View) {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 12, 12, 12)
-            setBackgroundColor(Color.WHITE)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = roundedBackground(Color.rgb(255, 253, 248), Color.rgb(225, 216, 198), 20, 1)
+            elevation = dp(2).toFloat()
         }
         val title = TextView(this).apply {
-            text = heading
-            textSize = 20f
+            text = heading; textSize = 18f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             setTextColor(Color.rgb(8, 29, 66))
             gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            setPadding(8, 8, 8, 14)
+            setPadding(dp(6), dp(5), dp(6), dp(12))
         }
-        panel.addView(title)
-        panel.addView(body)
-        val lp = LinearLayout.LayoutParams(-1, -2)
-        lp.setMargins(0, 0, 0, 14)
+        panel.addView(title); panel.addView(body)
+        val lp = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(13)) }
         parent.addView(panel, lp)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun roundedBackground(fill: Int, stroke: Int = Color.TRANSPARENT, radiusDp: Int = 18, strokeDp: Int = 0): android.graphics.drawable.GradientDrawable {
+        return android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(fill)
+            if (strokeDp > 0) setStroke(dp(strokeDp), stroke)
+        }
     }
 
     override fun onDestroy() {
@@ -782,7 +792,7 @@ class MainActivity : Activity() {
                         val details = LinearLayout(this).apply {
                             orientation = LinearLayout.VERTICAL
                             setPadding(14, 14, 14, 14)
-                            setBackgroundColor(Color.rgb(250, 246, 237))
+                            background = roundedBackground(Color.rgb(250, 247, 239), Color.rgb(205, 176, 112), 18, 1)
                         }
                         val name = TextView(this).apply {
                             text = symbol
@@ -1063,18 +1073,20 @@ class MainActivity : Activity() {
     private fun addCard(heading: String, detail: String) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 16, 18, 16)
-            setBackgroundColor(Color.WHITE)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = roundedBackground(Color.rgb(255, 253, 248), Color.rgb(226, 218, 202), 17, 1)
         }
         val h = TextView(this).apply {
-            text = heading; textSize = 18f; setTextColor(Color.rgb(20, 70, 110))
+            text = heading; textSize = 17f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(8, 29, 66))
         }
         val d = TextView(this).apply {
-            text = detail; textSize = 14f; setTextColor(Color.DKGRAY); setPadding(0, 8, 0, 0)
+            text = detail; textSize = 14f; setTextColor(Color.rgb(64, 68, 76))
+            setPadding(0, dp(8), 0, 0); setLineSpacing(dp(2).toFloat(), 1f)
         }
         box.addView(h); box.addView(d)
-        val lp = LinearLayout.LayoutParams(-1, -2)
-        lp.setMargins(0, 10, 0, 0)
+        val lp = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(8), 0, 0) }
         content.addView(box, lp)
     }
 }
