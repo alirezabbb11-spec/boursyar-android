@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private var entryStatusCard: LinearLayout? = null
     private var entryGeneralStatus: String = "در حال آماده‌سازی پایش زنده"
     private val entrySymbolMessages = linkedMapOf<String, String>()
+    private val entrySymbolStatusTexts = linkedMapOf<String, TextView>()
     private val entryExpiredSymbols = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -436,8 +437,9 @@ class MainActivity : Activity() {
 
     private fun startEntryMonitor(candidates: List<Pair<String, Long>>) {
         entrySymbolMessages.clear()
+        entrySymbolStatusTexts.clear()
         entryExpiredSymbols.clear()
-        candidates.forEach { entrySymbolMessages[it.first] = "${it.first}: در انتظار اولین داده زنده..." }
+        candidates.forEach { entrySymbolMessages[it.first] = "\${it.first}: در انتظار اولین داده زنده..." }
         entryGeneralStatus = "در حال اتصال امن به داده عرضه و تقاضا..."
         val token = readToken()
         if (token.isNullOrBlank()) { askPairingCode(); return }
@@ -450,23 +452,22 @@ class MainActivity : Activity() {
         entryMarketStale = false
         entryMonitorRunning = true
         entryMonitorButton?.text = "توقف پایش زنده صف خرید"
-        // Reuse the single status panel. Repeated starts/reconnections update it
-        // instead of appending another panel to the screen.
-        val existingCard = entryStatusCard
-        val existingDetail = entryStatusText
-        if (existingCard == null || existingDetail == null || existingCard.parent !== content) {
+
+        // بخش اول: پنل ثابت وضعیت کلی اتصال و بازار.
+        val currentCard = entryStatusCard
+        val currentText = entryStatusText
+        if (currentCard == null || currentText == null || currentCard.parent !== content) {
             val statusCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(18, 16, 18, 16)
                 setBackgroundColor(Color.WHITE)
             }
             val heading = TextView(this).apply {
-                text = "پایش زنده صف خرید"
+                text = "وضعیت کلی پایش زنده"
                 textSize = 18f
                 setTextColor(Color.rgb(20, 70, 110))
             }
             val detail = TextView(this).apply {
-                text = buildEntryMonitorStatusText()
                 textSize = 14f
                 setTextColor(Color.DKGRAY)
                 setPadding(0, 8, 0, 0)
@@ -478,9 +479,35 @@ class MainActivity : Activity() {
             content.addView(statusCard, lp)
             entryStatusCard = statusCard
             entryStatusText = detail
-        } else {
-            existingDetail.text = buildEntryMonitorStatusText()
         }
+
+        // بخش دوم: هر نماد کارت مستقل دارد و پیام نمادهای دیگر را بازنویسی نمی‌کند.
+        for (candidate in candidates) {
+            val symbol = candidate.first
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(18, 14, 18, 14)
+                setBackgroundColor(Color.WHITE)
+            }
+            val heading = TextView(this).apply {
+                text = symbol
+                textSize = 17f
+                setTextColor(Color.rgb(20, 70, 110))
+            }
+            val detail = TextView(this).apply {
+                text = entrySymbolMessages[symbol] ?: "در انتظار داده زنده..."
+                textSize = 14f
+                setTextColor(Color.DKGRAY)
+                setPadding(0, 6, 0, 0)
+            }
+            card.addView(heading)
+            card.addView(detail)
+            val lp = LinearLayout.LayoutParams(-1, -2)
+            lp.setMargins(0, 8, 0, 0)
+            content.addView(card, lp)
+            entrySymbolStatusTexts[symbol] = detail
+        }
+        refreshEntryMonitorStatus()
 
         thread {
             try {
@@ -501,6 +528,8 @@ class MainActivity : Activity() {
                         timeZone = java.util.TimeZone.getTimeZone("Asia/Tehran")
                     }.format(java.util.Date())
                     prefs.edit().putString("auto_entry_monitor_started_date", today).apply()
+                    entryGeneralStatus = "اتصال برقرار شد؛ در انتظار وضعیت بازار و داده نمادها..."
+                    refreshEntryMonitorStatus()
                 }
                 if (code !in 200..299) {
                     val error = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
@@ -519,10 +548,7 @@ class MainActivity : Activity() {
                                 data.append(line.substringAfter(":").trim())
                             }
                             line.isEmpty() -> {
-                                if (data.isNotEmpty()) {
-                                    val payload = data.toString()
-                                    handleEntryStreamEvent(eventName, payload, candidates)
-                                }
+                                if (data.isNotEmpty()) handleEntryStreamEvent(eventName, data.toString(), candidates)
                                 eventName = "message"
                                 data.clear()
                             }
@@ -530,13 +556,13 @@ class MainActivity : Activity() {
                     }
                 }
                 if (entryMonitorRunning) {
-                    entryGeneralStatus = "اتصال پایش زنده پایان یافت؛ برای ادامه، اتصال را دوباره برقرار کن."
+                    entryGeneralStatus = "ارتباط پایش زنده قطع شد؛ برای ادامه، پایش را دوباره شروع کن."
                     refreshEntryMonitorStatus()
                 }
             } catch (e: Exception) {
                 if (entryMonitorRunning) {
                     val detail = e.message ?: "خطای نامشخص"
-                    entryGeneralStatus = "پایش زنده برقرار نشد: $detail\nهیچ سفارشی ثبت نشده است."
+                    entryGeneralStatus = "خطا در اتصال پایش زنده: $detail\nهیچ سفارشی ثبت نشده است."
                     refreshEntryMonitorStatus()
                 }
             } finally {
@@ -545,23 +571,25 @@ class MainActivity : Activity() {
                 entryStreamConnection = null
                 runOnUiThread {
                     entryMonitorButton?.text = "شروع دوباره پایش زنده صف خرید"
+                    refreshEntryMonitorStatus()
                 }
             }
         }
     }
 
     private fun buildEntryMonitorStatusText(): String {
-        val symbols = entrySymbolMessages.values.joinToString("\n\n")
-        return buildString {
-            append(entryGeneralStatus)
-            if (symbols.isNotBlank()) append("\n\n").append(symbols)
-            append("\n\nاین پایش فقط هشدار تحلیلی است و هیچ سفارشی ثبت نمی‌کند.")
-        }
+        return entryGeneralStatus +
+            "\n\nاین پایش فقط هشدار تحلیلی است و هیچ سفارشی ثبت نمی‌کند."
     }
 
     private fun refreshEntryMonitorStatus() {
         val text = buildEntryMonitorStatusText()
         runOnUiThread { entryStatusText?.text = text }
+    }
+
+    private fun refreshEntrySymbolStatus(symbol: String) {
+        val message = entrySymbolMessages[symbol] ?: return
+        runOnUiThread { entrySymbolStatusTexts[symbol]?.text = message }
     }
 
     private fun handleEntryStreamEvent(
@@ -635,11 +663,10 @@ class MainActivity : Activity() {
                 }
             }
             entrySymbolMessages[symbol] = "$message\nآخرین داده: $readAt"
-            refreshEntryMonitorStatus()
+            refreshEntrySymbolStatus(symbol)
         } catch (e: Exception) {
-            runOnUiThread {
-                entryStatusText?.text = "خواندن داده پایش زنده ناموفق بود؛ تا دریافت داده معتبر هیچ ورود تأیید نمی‌شود."
-            }
+            entryGeneralStatus = "خواندن داده پایش زنده ناموفق بود؛ تا دریافت داده معتبر هیچ ورود تأیید نمی‌شود."
+            refreshEntryMonitorStatus()
         }
     }
 
