@@ -9,6 +9,7 @@ on:
       - main
       - boursyar-final-hardening
       - boursyar-credits-display
+      - feature/live-entry-depth-monitor
 
 concurrency:
   group: boursyar-android-apk-build
@@ -53,6 +54,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: boursyar-1.0.3-v3-debug-apk
+          name: boursyar-1.0.4-v4-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
