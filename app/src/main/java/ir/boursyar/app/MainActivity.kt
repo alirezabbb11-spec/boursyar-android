@@ -30,6 +30,8 @@ class MainActivity : Activity() {
     private val alias = "boursyar_access_token_key"
     @Volatile private var entryMonitorRunning = false
     @Volatile private var entryStreamConnection: HttpURLConnection? = null
+    @Volatile private var entryMarketOpen = false
+    @Volatile private var entryMarketStale = false
     private var entryMonitorButton: Button? = null
     private var entryStatusText: TextView? = null
 
@@ -452,7 +454,10 @@ class MainActivity : Activity() {
             }
             if (eventName == "status") {
                 val marketOpen = payload.optBoolean("market_open", false)
-                val stale = payload.optBoolean("stale", false)
+                val staleValue = payload.opt("stale")
+                val stale = staleValue == true || (staleValue is String && staleValue.isNotBlank() && staleValue != "false")
+                entryMarketOpen = marketOpen
+                entryMarketStale = stale
                 val delay = payload.optInt("delay_minutes", 1)
                 val message = when {
                     stale -> "داده عرضه و تقاضا تازه نیست؛ هیچ وضعیت ورود صادر نمی‌شود."
@@ -471,7 +476,10 @@ class MainActivity : Activity() {
             val bidValue = payload.optDouble("bid_value_rial", 0.0)
             val askValue = payload.optDouble("ask_value_rial", 0.0)
             val readAt = payload.optString("read_at_jalali_time", payload.optString("read_at", "نامشخص"))
+            val sessionOpen = payload.optBoolean("session_open", entryMarketOpen)
             val message = when {
+                entryMarketStale -> "$symbol: داده عرضه و تقاضا تازه نیست؛ هیچ ورود تأیید نمی‌شود."
+                !entryMarketOpen || !sessionOpen -> "$symbol: نماد در حال معامله نیست؛ منتظر باز شدن بازار می‌مانیم."
                 buyQueue == JSONObject.NULL || buyQueue == null ->
                     "$symbol: وضعیت صف هنوز مشخص نیست؛ برای احتیاط ورود نکن."
                 buyQueue == true ->
@@ -484,9 +492,9 @@ class MainActivity : Activity() {
                     val ratio = if (askValue > 0) bidValue / askValue else if (bidValue > 0) 99.0 else 0.0
                     when {
                         bestAsk <= 0 -> "$symbol: قیمت بهترین فروشنده معتبر نیست؛ ورود تأیید نشد."
-                        premium > 1.0 -> "$symbol: صف باز شده، اما بهترین فروشنده ${bestAsk.toLong()} ریال است؛ ${String.format(java.util.Locale.US, "%.2f", premium)}٪ بالاتر از قیمت سیگنال. فعلاً صبر."
+                        premium > 1.0 -> "$symbol: صف باز شده، اما بهترین فروشنده " + bestAsk.toLong() + " ریال است؛ " + String.format(java.util.Locale.US, "%.2f", premium) + "٪ بالاتر از قیمت سیگنال. فعلاً صبر."
                         ratio < 1.0 -> "$symbol: صف باز شده، اما ارزش سفارش‌های خرید هنوز از فروش کمتر است؛ ورود تأیید نشد."
-                        else -> "$symbol: شرایط اولیه ورود برقرار است. بهترین عرضه ${bestAsk.toLong()} ریال، فاصله از قیمت سیگنال ${String.format(java.util.Locale.US, "%.2f", premium)}٪ و نسبت ارزش خرید به فروش ${String.format(java.util.Locale.US, "%.2f", ratio)} است. پیش از سفارش، خودت تابلو را هم بررسی کن."
+                        else -> "$symbol: شرایط اولیه ورود برقرار است. بهترین عرضه " + bestAsk.toLong() + " ریال، فاصله از قیمت سیگنال " + String.format(java.util.Locale.US, "%.2f", premium) + "٪ و نسبت ارزش خرید به فروش " + String.format(java.util.Locale.US, "%.2f", ratio) + " است. پیش از سفارش، خودت تابلو را هم بررسی کن.
                     }
                 }
             }
