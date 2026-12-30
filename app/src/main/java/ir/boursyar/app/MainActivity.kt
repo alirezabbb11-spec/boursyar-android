@@ -156,7 +156,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     creditsButton.isEnabled = true
-                    creditsStatus.text = "دریافت موجودی اعتبار ناموفق بود؛ موجودی قبلی تغییر نکرد."
+                    creditsStatus.text = "دریافت موجودی اعتبار ناموفق بود؛ موجودی قبلی تغییر نکرد.\nجزئیات: " + (e.message ?: "خطای نامشخص")
                 }
             }
         }
@@ -360,6 +360,7 @@ class MainActivity : Activity() {
                     }
                     entryMonitorButton = monitorButton
                     content.addView(monitorButton)
+                    maybeAutoStartEntryMonitor(queueCandidates)
                 }
             }
         } catch (e: Exception) {
@@ -383,6 +384,29 @@ class MainActivity : Activity() {
                 entryStatusText?.text = message
             }
         }
+    }
+
+    private fun maybeAutoStartEntryMonitor(candidates: List<Pair<String, Long>>) {
+        if (entryMonitorRunning || candidates.isEmpty() || candidates.size > 5) return
+        val tehran = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Tehran"))
+        val day = tehran.get(java.util.Calendar.DAY_OF_WEEK)
+        val hour = tehran.get(java.util.Calendar.HOUR_OF_DAY)
+        val minute = tehran.get(java.util.Calendar.MINUTE)
+        val marketDay = day in listOf(
+            java.util.Calendar.SATURDAY,
+            java.util.Calendar.SUNDAY,
+            java.util.Calendar.MONDAY,
+            java.util.Calendar.TUESDAY,
+            java.util.Calendar.WEDNESDAY
+        )
+        val withinMarketHours = hour >= 9 && (hour < 13 || (hour == 13 && minute <= 10))
+        if (!marketDay || !withinMarketHours) return
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Asia/Tehran")
+        }.format(java.util.Date())
+        if (prefs.getString("auto_entry_monitor_started_date", "") == today) return
+        entryStatusText?.text = "سیگنال‌های امروز شناسایی شدند؛ پایش خودکار صف و قیمت در حال اتصال است (حداکثر حدود ۱ اعتبار برای ۱ تا ۵ نماد در روز)."
+        startEntryMonitor(candidates)
     }
 
     private fun startEntryMonitor(candidates: List<Pair<String, Long>>) {
@@ -434,6 +458,12 @@ class MainActivity : Activity() {
                 conn.setRequestProperty("Cache-Control", "no-cache")
                 conn.setRequestProperty("Authorization", "Bearer " + token)
                 val code = conn.responseCode
+                if (code in 200..299) {
+                    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("Asia/Tehran")
+                    }.format(java.util.Date())
+                    prefs.edit().putString("auto_entry_monitor_started_date", today).apply()
+                }
                 if (code !in 200..299) {
                     val error = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
                     throw Exception(error)
