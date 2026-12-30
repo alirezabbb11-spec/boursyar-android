@@ -3375,6 +3375,31 @@ async def add_portfolio_position(request: Request, authorization: str = Header(d
         raise HTTPException(status_code=502, detail="ثبت خرید در سبد سهام ناموفق بود")
 
 
+@app.post("/portfolio/remove")
+async def remove_portfolio_position(request: Request, authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+    try:
+        body = await request.json()
+        position_id = int(body.get("id", 0))
+        if position_id <= 0:
+            raise ValueError("شناسه نامعتبر")
+    except Exception:
+        raise HTTPException(status_code=400, detail="شناسه موقعیت معتبر نیست")
+    base, headers = _portfolio_headers()
+    try:
+        response = requests.delete(
+            f"{base}/rest/v1/portfolio_positions",
+            headers=headers,
+            params={"id": f"eq.{position_id}", "status": "eq.open"},
+            timeout=20
+        )
+        response.raise_for_status()
+        return {"status": "ok", "detail": "نماد از سبد پایش حذف شد و دیگر پایش نمی‌شود."}
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="حذف نماد از پایش ناموفق بود")
+
+
 @app.post("/portfolio/close")
 async def close_portfolio_position(request: Request, authorization: str = Header(default="")):
     if not _valid_app_token(authorization):

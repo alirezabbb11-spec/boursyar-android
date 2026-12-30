@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var portfolioButton: Button
     private lateinit var creditsStatus: TextView
     private lateinit var creditsButton: Button
+    private lateinit var portfolioContainer: LinearLayout
     private val prefs by lazy { getSharedPreferences("boursyar_secure", Context.MODE_PRIVATE) }
     private val alias = "boursyar_access_token_key"
     @Volatile private var entryMonitorRunning = false
@@ -45,54 +46,115 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 36, 28, 24)
-            setBackgroundColor(Color.rgb(248, 250, 252))
+            setPadding(16, 20, 16, 20)
+            setBackgroundColor(Color.rgb(250, 248, 243))
         }
-        val title = TextView(this).apply {
-            text = "بورس‌یار هوشمند"
-            textSize = 25f
-            setTextColor(Color.rgb(20, 45, 75))
+        val header = TextView(this).apply {
+            text = "بورس‌یار"
+            textSize = 28f
+            setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-        }
-        val disclaimer = TextView(this).apply {
-            text = "نسخه آزمایشی؛ اطلاعات صرفاً برای تحلیل است و توصیه قطعی سرمایه‌گذاری یا دستور خرید و فروش نیست."
-            textSize = 12f
-            setPadding(8, 12, 8, 12)
-            setTextColor(Color.rgb(120, 80, 20))
-        }
-        creditsStatus = TextView(this).apply {
-            text = "اعتبار FundAI: هنوز بررسی نشده"
-            textSize = 14f
-            setPadding(12, 12, 12, 12)
-            setTextColor(Color.rgb(20, 70, 110))
-            setBackgroundColor(Color.WHITE)
-        }
-        creditsButton = Button(this).apply {
-            text = "به‌روزرسانی اعتبار FundAI"
-            setOnClickListener { loadCredits(force = true) }
+            setPadding(16, 24, 16, 24)
+            setBackgroundColor(Color.rgb(8, 29, 66))
         }
         status = TextView(this).apply {
             text = "در حال آماده‌سازی اتصال امن..."
-            textSize = 14f
-            setPadding(4, 22, 4, 18)
-            setTextColor(Color.DKGRAY)
+            textSize = 12f
+            setTextColor(Color.rgb(70, 75, 88))
+            setPadding(4, 8, 4, 8)
         }
+
+        creditsStatus = TextView(this).apply {
+            text = "در حال دریافت اعتبار فاندای..."
+            textSize = 16f
+            setTextColor(Color.rgb(8, 29, 66))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(16, 18, 16, 18)
+            setBackgroundColor(Color.WHITE)
+        }
+        creditsButton = Button(this).apply {
+            text = "↻"
+            textSize = 22f
+            setTextColor(Color.rgb(150, 103, 20))
+            setOnClickListener { loadCredits(force = true) }
+        }
+        val creditRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8, 8, 8, 8)
+            setBackgroundColor(Color.WHITE)
+            addView(creditsStatus, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(creditsButton, LinearLayout.LayoutParams(56, 56))
+        }
+        addPanel(page, "فاندای", creditRow)
+
         refresh = Button(this).apply {
-            text = "اسکن دستی بازار"
+            text = "اسکن دستی بازار  ⌕"
+            textSize = 17f
+            setTextColor(Color.rgb(8, 29, 66))
+            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(245, 220, 171)))
             setOnClickListener { startDailyScan() }
         }
-        portfolioButton = Button(this).apply {
-            text = "سبد سهام من"
-            setOnClickListener { loadPortfolio() }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10, 4, 10, 8)
         }
-        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(title); page.addView(disclaimer); page.addView(creditsStatus); page.addView(creditsButton); page.addView(status); page.addView(refresh); page.addView(portfolioButton); page.addView(content)
+        val scanBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(refresh)
+            addView(content)
+        }
+        addPanel(page, "اسکن دستی بازار", scanBody)
+
+        portfolioButton = Button(this).apply {
+            text = "افزودن نماد جدید  +"
+            textSize = 16f
+            setTextColor(Color.rgb(8, 29, 66))
+            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(239, 199, 119)))
+            setOnClickListener {
+                val token = readToken()
+                if (token.isNullOrBlank()) askPairingCode() else showAddPositionDialog(token)
+            }
+        }
+        portfolioContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(8, 4, 8, 8)
+        }
+        val portfolioBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(portfolioContainer)
+            addView(portfolioButton)
+        }
+        addPanel(page, "سبد پایش من", portfolioBody)
+
+        page.addView(status)
         setContentView(ScrollView(this).apply { addView(page) })
         if (readToken().isNullOrBlank()) askPairingCode() else {
-            status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
+            status.text = "اتصال امن برقرار است."
             loadCredits(force = true)
             loadSavedSignals()
+            loadPortfolio()
         }
+    }
+
+    private fun addPanel(parent: LinearLayout, heading: String, body: android.view.View) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(Color.WHITE)
+        }
+        val title = TextView(this).apply {
+            text = heading
+            textSize = 20f
+            setTextColor(Color.rgb(8, 29, 66))
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            setPadding(8, 8, 8, 14)
+        }
+        panel.addView(title)
+        panel.addView(body)
+        val lp = LinearLayout.LayoutParams(-1, -2)
+        lp.setMargins(0, 0, 0, 14)
+        parent.addView(panel, lp)
     }
 
     override fun onDestroy() {
@@ -681,84 +743,140 @@ class MainActivity : Activity() {
     private fun loadPortfolio() {
         val token = readToken()
         if (token.isNullOrBlank()) { askPairingCode(); return }
-        status.text = "در حال دریافت سبد سهام..."
-        portfolioButton.isEnabled = false
+        status.text = "در حال بروزرسانی پایش سبد..."
         thread {
             try {
                 val json = requestJson("/portfolio", "GET", token, null)
                 val rows = json.optJSONArray("positions") ?: JSONArray()
                 val monitor = json.optJSONObject("portfolio_monitor")
                 runOnUiThread {
-                    portfolioButton.isEnabled = true
-                    status.text = "سبد سهام فعال؛ تعداد موقعیت‌ها: ${rows.length()}"
-                    content.removeAllViews()
-
-                    if (monitor != null) {
-                        addCard("پایش هوشمند سبد", monitor.optString("detail", "وضعیت پایش دریافت شد."))
+                    portfolioContainer.removeAllViews()
+                    if (monitor != null && monitor.optString("detail").isNotBlank()) {
+                        val summary = TextView(this).apply {
+                            text = monitor.optString("detail")
+                            textSize = 13f
+                            setTextColor(Color.rgb(70, 75, 88))
+                            setPadding(8, 4, 8, 12)
+                        }
+                        portfolioContainer.addView(summary)
                     }
-                    val add = Button(this).apply {
-                        text = "ثبت خرید جدید"
-                        setOnClickListener { showAddPositionDialog(token) }
-                    }
-                    content.addView(add)
                     if (rows.length() == 0) {
-                        addCard("سبد خالی است", "موقعیت‌های فعال پس از ثبت خرید در این بخش نمایش داده می‌شوند.")
+                        val empty = TextView(this).apply {
+                            text = "هنوز سهمی در سبد پایش ثبت نشده است."
+                            textSize = 15f
+                            setTextColor(Color.DKGRAY)
+                            setPadding(12, 18, 12, 18)
+                        }
+                        portfolioContainer.addView(empty)
                     }
-
                     for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
                         val id = row.optLong("id")
                         val symbol = row.optString("symbol")
-                        val quantity = row.optString("quantity")
-                        val buy = row.optString("buy_price")
-                        val stop = row.optString("stop_loss_price", "—").ifBlank { "—" }
-                        val target = row.optString("target_price", "—").ifBlank { "—" }
-                        var details = "تعداد: $quantity\\nقیمت خرید: $buy ریال\\nحد ضرر ثبت‌شده: $stop\\nهدف قیمت ثبت‌شده: $target"
                         val currentPrice = row.optDouble("current_price_rial", 0.0)
+                        val monitorStatus = when (row.optString("monitor_status")) {
+                            "data_unavailable" -> "داده پایش فعلاً در دسترس نیست"
+                            "symbol_not_found" -> "نماد در فهرست داده پیدا نشد"
+                            else -> row.optString("alert_text").ifBlank { row.optString("monitor_status", "پایش فعال") }
+                        }
+                        val details = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(14, 14, 14, 14)
+                            setBackgroundColor(Color.rgb(250, 246, 237))
+                        }
+                        val name = TextView(this).apply {
+                            text = symbol
+                            textSize = 20f
+                            setTextColor(Color.rgb(8, 29, 66))
+                        }
+                        val price = TextView(this).apply {
+                            text = if (currentPrice > 0) "قیمت فعلی: ${currentPrice.toLong()} ریال" else "قیمت فعلی: هنوز دریافت نشده"
+                            textSize = 15f
+                            setTextColor(Color.rgb(35, 45, 60))
+                            setPadding(0, 6, 0, 4)
+                        }
+                        val state = TextView(this).apply {
+                            text = "وضعیت پایش: $monitorStatus"
+                            textSize = 14f
+                            setTextColor(if (row.optInt("sell_score", 0) >= 8) Color.rgb(170, 45, 35) else Color.rgb(25, 115, 65))
+                            setPadding(0, 4, 0, 4)
+                        }
+                        details.addView(name)
+                        details.addView(price)
+                        details.addView(state)
                         if (currentPrice > 0) {
-                            val pnl = row.optDouble("profit_loss_percent", 0.0)
-                            details += "\\nقیمت روز: ${currentPrice.toLong()} ریال\\nبازده فعلی: $pnl٪"
-                            details += "\\nتاریخ داده: " + row.optString("market_date_jalali", row.optString("market_date", "نامشخص"))
-                            details += "\\nوضعیت: " + row.optString("alert_text", "اطلاعات پایش دریافت شد.")
-                            details += "\\nقدرت هشدار فروش: " + row.optInt("sell_score", 0) + "/" + row.optInt("sell_score_max", 12)
-                            details += "\\nدلایل ارزیابی: " + row.optString("sell_reasons_text", "—")
-                            val marketAge = row.optInt("market_age_days", -1)
-                            if (marketAge >= 0) details += "\\nقدمت داده: $marketAge روز"
-                            val exitReference = row.optDouble("exit_reference_price_rial", 0.0)
-                            if (exitReference > 0) {
-                                val source = row.optString("exit_reference_source")
-                                val label = when (source) {
-                                    "atr_2x" -> "حد محافظتی پویا بر پایه ۲ برابر ATR"
-                                    "user_stop" -> "حد ضرر ثبت‌شده"
-                                    "user_target" -> "هدف قیمت ثبت‌شده"
-                                    else -> "قیمت مرجع خروج"
-                                }
-                                details += "\\n$label: ${exitReference.toLong()} ریال"
+                            val score = TextView(this).apply {
+                                text = "قدرت هشدار فروش: ${row.optInt("sell_score", 0)}/${row.optInt("sell_score_max", 12)}"
+                                textSize = 13f
+                                setTextColor(Color.rgb(70, 75, 88))
                             }
-                        } else {
-                            details += "\\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
+                            details.addView(score)
+                            val reasons = row.optString("sell_reasons_text")
+                            if (reasons.isNotBlank()) {
+                                details.addView(TextView(this).apply {
+                                    text = "دلایل بررسی: $reasons"
+                                    textSize = 13f
+                                    setTextColor(Color.rgb(70, 75, 88))
+                                    setPadding(0, 4, 0, 0)
+                                })
+                            }
+                            val marketDate = row.optString("market_date_jalali", row.optString("market_date"))
+                            if (marketDate.isNotBlank()) details.addView(TextView(this).apply {
+                                text = "تاریخ داده: $marketDate"
+                                textSize = 12f
+                                setTextColor(Color.GRAY)
+                            })
                         }
-                        addCard(symbol, details)
-                        val fundamental = Button(this).apply {
-                            text = "تحلیل بنیادی و ریسک عمیق"
-                            setOnClickListener { requestFundamentalEstimate(token, symbol) }
+                        val actions = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER
                         }
-                        content.addView(fundamental)
-                        val close = Button(this).apply {
-                            text = "ثبت فروش این سهم"
+                        val remove = Button(this).apply {
+                            text = "حذف از پایش"
+                            setTextColor(Color.rgb(170, 45, 35))
+                            setOnClickListener { confirmRemovePosition(token, id, symbol) }
+                        }
+                        val sell = Button(this).apply {
+                            text = "ثبت فروش"
                             setOnClickListener { showClosePositionDialog(token, id, symbol) }
                         }
-                        content.addView(close)
+                        val fundamental = Button(this).apply {
+                            text = "تحلیل عمیق"
+                            setOnClickListener { requestFundamentalEstimate(token, symbol) }
+                        }
+                        actions.addView(remove, LinearLayout.LayoutParams(0, -2, 1f))
+                        actions.addView(sell, LinearLayout.LayoutParams(0, -2, 1f))
+                        actions.addView(fundamental, LinearLayout.LayoutParams(0, -2, 1f))
+                        details.addView(actions)
+                        val cardLp = LinearLayout.LayoutParams(-1, -2)
+                        cardLp.setMargins(0, 6, 0, 10)
+                        portfolioContainer.addView(details, cardLp)
                     }
+                    status.text = "پایش سبد بروزرسانی شد."
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    portfolioButton.isEnabled = true
-                    status.text = "دریافت سبد سهام ناموفق بود."
-                    addCard("خطا", e.message ?: "خطای نامشخص")
+                    status.text = "دریافت سبد پایش ناموفق بود: ${e.message ?: "خطای نامشخص"}"
                 }
             }
         }
+    }
+
+    private fun confirmRemovePosition(token: String, id: Long, symbol: String) {
+        AlertDialog.Builder(this)
+            .setTitle("حذف $symbol از پایش")
+            .setMessage("این نماد از سبد پایش فعال خارج می‌شود؛ سابقه خرید به‌عنوان فروش ثبت نمی‌شود.")
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("حذف از پایش") { _, _ ->
+                thread {
+                    try {
+                        requestJson("/portfolio/remove", "POST", token, JSONObject().put("id", id))
+                        runOnUiThread { loadPortfolio() }
+                    } catch (e: Exception) {
+                        runOnUiThread { status.text = "حذف از پایش ناموفق بود: ${e.message ?: "خطای نامشخص"}" }
+                    }
+                }
+            }.show()
     }
 
     private fun requestFundamentalEstimate(token: String, symbol: String) {
@@ -834,36 +952,22 @@ class MainActivity : Activity() {
         val symbol = field("نماد (مثلاً فولاد)")
         val quantity = field("تعداد سهم", true)
         val price = field("قیمت خرید به ریال", true)
-        val stop = field("حد ضرر اختیاری به ریال", true)
-        val target = field("هدف قیمت اختیاری به ریال", true)
-        val dialog = AlertDialog.Builder(this).setTitle("ثبت خرید در سبد")
+        val dialog = AlertDialog.Builder(this).setTitle("افزودن سهم به سبد پایش")
             .setView(fields)
             .setNegativeButton("انصراف", null)
-            .setPositiveButton("ثبت خرید", null)
+            .setPositiveButton("افزودن", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val symbolValue = symbol.text.toString().trim()
                 val quantityValue = quantity.text.toString().trim().toDoubleOrNull()
                 val priceValue = price.text.toString().trim().toDoubleOrNull()
-                val stopText = stop.text.toString().trim()
-                val targetText = target.text.toString().trim()
-                val stopValue = if (stopText.isBlank()) null else stopText.toDoubleOrNull()
-                val targetValue = if (targetText.isBlank()) null else targetText.toDoubleOrNull()
-
                 when {
                     symbolValue.isBlank() -> { symbol.error = "نماد را وارد کن"; symbol.requestFocus() }
                     quantityValue == null || quantityValue <= 0 -> { quantity.error = "تعداد باید بیشتر از صفر باشد"; quantity.requestFocus() }
                     priceValue == null || priceValue <= 0 -> { price.error = "قیمت خرید باید بیشتر از صفر باشد"; price.requestFocus() }
-                    stopText.isNotBlank() && (stopValue == null || stopValue <= 0 || stopValue >= (priceValue ?: 0.0)) -> { stop.error = "حد ضرر باید مثبت و کمتر از قیمت خرید باشد"; stop.requestFocus() }
-                    targetText.isNotBlank() && (targetValue == null || targetValue <= (priceValue ?: 0.0)) -> { target.error = "هدف قیمت باید بیشتر از قیمت خرید باشد"; target.requestFocus() }
                     else -> {
-                        val body = JSONObject()
-                            .put("symbol", symbolValue)
-                            .put("quantity", quantityValue)
-                            .put("buy_price", priceValue)
-                            .put("stop_loss_price", stopValue)
-                            .put("target_price", targetValue)
+                        val body = JSONObject().put("symbol", symbolValue).put("quantity", quantityValue).put("buy_price", priceValue)
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
                         thread {
                             try {
@@ -872,7 +976,7 @@ class MainActivity : Activity() {
                             } catch (e: Exception) {
                                 runOnUiThread {
                                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                                    addCard("ثبت خرید ناموفق بود", e.message ?: "خطای نامشخص")
+                                    status.text = "افزودن نماد ناموفق بود: ${e.message ?: "خطای نامشخص"}"
                                 }
                             }
                         }
