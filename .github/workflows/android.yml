@@ -9,6 +9,7 @@ on:
       - main
       - boursyar-final-hardening
       - boursyar-credits-display
+      - hardening/portfolio-analysis
 
 concurrency:
   group: boursyar-android-apk-build
