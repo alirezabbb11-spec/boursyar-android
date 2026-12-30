@@ -3102,6 +3102,7 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
         required_datasets = ["ratios", "statements_ttm", "sales_raw", "prices", "technical"]
         unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
         estimate, cached_datasets = _fundamental_cost_estimate_for_company(api_key, company.get("slug"))
+        unavailable_datasets = [key for key in unavailable_datasets if key not in cached_datasets]
         total = sum(estimate.values())
         account_response = requests.get(
             "https://fundai.ir/api/data/v1/me/",
@@ -3140,7 +3141,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
         body = await request.json()
         symbol = str(body.get("symbol") or "").strip()
         max_credits = int(body.get("max_credits") or 0)
-        if not symbol or len(symbol) > 40 or max_credits <= 0:
+        if not symbol or len(symbol) > 40 or max_credits < 0:
             raise ValueError("ورودی نامعتبر")
     except Exception:
         raise HTTPException(status_code=400, detail="نماد یا سقف اعتبار تأییدشده معتبر نیست")
@@ -3159,6 +3160,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
         if unavailable_datasets:
             raise HTTPException(status_code=403, detail="دسترسی حساب به این داده‌ها کامل نیست: " + ", ".join(unavailable_datasets) + "؛ هیچ درخواست پولی اجرا نشد.")
         estimate, cached_datasets = _fundamental_cost_estimate_for_company(api_key, company.get("slug"))
+        unavailable_datasets = [key for key in unavailable_datasets if key not in cached_datasets]
         estimated_total = sum(estimate.values())
         if estimated_total > max_credits:
             raise HTTPException(status_code=409, detail=f"برآورد هزینه {estimated_total} اعتبار است و از سقف تأییدشده شما بیشتر است؛ هیچ داده پولی دریافت نشد.")
