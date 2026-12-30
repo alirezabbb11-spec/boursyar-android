@@ -3140,6 +3140,18 @@ def _fundamental_fetch_cached(cache_key, url, api_key, params, ttl):
     return result, cached
 
 
+def _fundamental_assessment(score, scored):
+    """Avoid strong labels when the available fundamental evidence is sparse."""
+    if scored < 4:
+        return "داده بنیادی ناکافی برای نتیجه‌گیری"
+    ratio = score / scored
+    if ratio >= 0.7:
+        return "قوی‌تر از نظر داده‌های موجود"
+    if ratio >= 0.4:
+        return "ترکیبی و نیازمند احتیاط"
+    return "دارای ریسک بنیادی قابل توجه"
+
+
 def _fundamental_number(row, key):
     value = row.get(key) if isinstance(row, dict) else None
     return None if value is None else number(value)
@@ -3173,6 +3185,9 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
         )
         account_response.raise_for_status()
         account = (account_response.json() or {}).get("data") or {}
+        if scored < 4:
+            warnings.append("تعداد شاخص‌های بنیادی معتبر برای نتیجه‌گیری کافی نیست؛ این گزارش را فقط غربال اولیه بدان.")
+
         industry = company.get("industry") or {}
         return {
             "status": "ok",
@@ -3383,7 +3398,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             "financial_statement_highlights": financial_highlights,
             "fundamental_score": score,
             "fundamental_score_max": scored,
-            "assessment": "مطلوب بررسی بیشتر" if scored == 0 else ("قوی‌تر از نظر داده‌های موجود" if score / scored >= 0.7 else ("ترکیبی و نیازمند احتیاط" if score / scored >= 0.4 else "دارای ریسک بنیادی قابل توجه")),
+            "assessment": _fundamental_assessment(score, scored),
             "positive_factors": reasons,
             "risk_flags": warnings,
             "data_dates": {
