@@ -213,7 +213,7 @@ class MainActivity : Activity() {
     private fun requestJson(path: String, method: String, token: String?, body: JSONObject?): JSONObject {
         val conn = URL(Config.BASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection
         conn.connectTimeout = 20000
-        conn.readTimeout = 60000
+        conn.readTimeout = 180000 // Allow up to 3 minutes for a full-market scan response
         conn.requestMethod = method
         conn.setRequestProperty("Accept", "application/json")
         if (token != null) conn.setRequestProperty("Authorization", "Bearer " + token)
