@@ -84,7 +84,7 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(page) })
         if (readToken().isNullOrBlank()) askPairingCode() else {
             status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
-            loadCredits(force = false)
+            loadCredits(force = true)
             loadSavedSignals()
         }
     }
