@@ -25,6 +25,10 @@ class PortfolioMonitorWorker(
 ) : Worker(context, params) {
 
     override fun doWork(): Result {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            applicationContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return Result.success()
         val token = readToken() ?: return Result.success()
         return try {
             val response = fetchPortfolio(token)
