@@ -28,6 +28,8 @@ async def restrict_public_api(request: Request, call_next):
         "/scan-on-open",
         "/entry-stream",
         "/portfolio",
+        "/portfolio/remove",
+        "/portfolio/remove-position",
         "/portfolio/close",
         "/analysis/fundamental/estimate",
         "/analysis/fundamental",
