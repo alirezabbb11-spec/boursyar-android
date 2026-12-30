@@ -248,6 +248,9 @@ class MainActivity : Activity() {
             val json = requestJson("/signals", "GET", token, null)
             val rows = json.optJSONArray("signals") ?: JSONArray()
             val queueCandidates = mutableListOf<Pair<String, Long>>()
+            val todayTehran = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("Asia/Tehran")
+            }.format(java.util.Date())
             runOnUiThread {
                 refresh.isEnabled = true
                 status.text = when (scanStatus) {
@@ -293,7 +296,11 @@ class MainActivity : Activity() {
                     } else when (r.optString("status")) {
                         "pending" -> "در انتظار ارزیابی"; "completed" -> "ارزیابی تکمیل شده"; else -> r.optString("status")
                     }
-                    if (r.optString("signal_type") == "buy" && waitingForQueue) {
+                    if (
+                        r.optString("signal_type") == "buy" &&
+                        r.optString("status") == "pending" &&
+                        r.optString("signal_date") == todayTehran
+                    ) {
                         queueCandidates.add(Pair(r.optString("symbol"), r.optLong("entry_price")))
                     }
                     val headingPrefix = if (scanStatus == "blocked") "سابقه ذخیره‌شده | " else ""
@@ -307,7 +314,7 @@ class MainActivity : Activity() {
                 }
                 if (queueCandidates.isNotEmpty()) {
                     val monitorButton = Button(this).apply {
-                        text = "شروع پایش زنده صف خرید (حدود ۱ اعتبار برای ۱ تا ۵ نماد در روز)"
+                        text = "شروع پایش زنده صف و قیمت (حدود ۱ اعتبار برای ۱ تا ۵ نماد در روز)"
                         setOnClickListener {
                             if (entryMonitorRunning) {
                                 stopEntryMonitor("پایش زنده متوقف شد.")
@@ -351,6 +358,8 @@ class MainActivity : Activity() {
             return
         }
 
+        entryMarketOpen = false
+        entryMarketStale = false
         entryMonitorRunning = true
         entryMonitorButton?.text = "توقف پایش زنده صف خرید"
         val statusCard = LinearLayout(this).apply {
