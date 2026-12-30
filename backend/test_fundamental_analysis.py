@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from main import _fundamental_cost_estimate, _fundamental_cost_estimate_for_company
+from main import _fundamental_cost_estimate, _fundamental_cost_estimate_for_company, _fundamental_assessment
 
 
 class FakeResponse:
@@ -60,6 +60,14 @@ class FundamentalCostEstimateTests(unittest.TestCase):
         result, cached = _fundamental_cost_estimate_for_company("test-key", "foulad")
         self.assertEqual(sum(result.values()), 88)
         self.assertEqual(cached, [])
+
+    def test_sparse_fundamental_data_never_gets_a_strong_label(self):
+        self.assertEqual(_fundamental_assessment(3, 3), "داده بنیادی ناکافی برای نتیجه‌گیری")
+        self.assertEqual(_fundamental_assessment(0, 2), "داده بنیادی ناکافی برای نتیجه‌گیری")
+
+    def test_sufficient_fundamental_data_uses_score_ratio(self):
+        self.assertEqual(_fundamental_assessment(5, 6), "قوی‌تر از نظر داده‌های موجود")
+        self.assertEqual(_fundamental_assessment(2, 6), "دارای ریسک بنیادی قابل توجه")
 
 
 if __name__ == "__main__":
