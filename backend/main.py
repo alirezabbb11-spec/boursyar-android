@@ -21,6 +21,7 @@ async def restrict_public_api(request: Request, call_next):
     # test routes, and internal maintenance endpoints remain inaccessible.
     allowed_paths = {
         "/health",
+        "/credits",
         "/signals",
         "/pair",
         "/scan-on-open",
@@ -227,6 +228,42 @@ def test_fundai_api():
             "status": "error",
             "detail": str(e)
         }
+@app.get("/credits")
+def get_fundai_credit_status(authorization: str = Header(default="")):
+    """Read FundAI account balance without running any paid market-data request."""
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+
+    api_key = os.getenv("FUNDAI_API_KEY", "").strip()
+    if not api_key:
+        return {"status": "error", "detail": "کلید FundAI تنظیم نشده است."}
+
+    try:
+        response = requests.get(
+            "https://fundai.ir/api/data/v1/me/",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=15
+        )
+        response.raise_for_status()
+        payload = response.json()
+        account = payload.get("data") or {}
+        if not isinstance(account, dict):
+            account = {}
+        credits = account.get("credits")
+        if credits is None:
+            raise ValueError("موجودی اعتبار در پاسخ FundAI موجود نیست")
+        return {
+            "status": "ok",
+            "credits": credits,
+            "used_today": account.get("used_today"),
+            "tier": account.get("tier"),
+            "checked_at": datetime.now(timezone.utc).isoformat()
+        }
+    except Exception:
+        # Never return the API key, request headers, or raw provider response.
+        return {"status": "error", "detail": "دریافت موجودی اعتبار از FundAI ناموفق بود."}
+
+
 @app.get("/check-fundai-credits")
 def check_fundai_credits():
     api_key = os.getenv("FUNDAI_API_KEY")
