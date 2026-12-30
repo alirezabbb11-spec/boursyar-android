@@ -271,7 +271,12 @@ class MainActivity : Activity() {
                     }
                     val reasons = r.optJSONArray("reason") ?: JSONArray()
                     val reasonText = (0 until reasons.length()).joinToString("\n") { "• " + reasons.optString(it) }
-                    val signalStatus = when (r.optString("status")) {
+                    val waitingForQueue = (0 until reasons.length()).any {
+                        reasons.optString(it).contains("صف خرید قفل است")
+                    }
+                    val signalStatus = if (waitingForQueue) {
+                        "انتظار برای باز شدن صف خرید"
+                    } else when (r.optString("status")) {
                         "pending" -> "در انتظار ارزیابی"; "completed" -> "ارزیابی تکمیل شده"; else -> r.optString("status")
                     }
                     val headingPrefix = if (scanStatus == "blocked") "سابقه ذخیره‌شده | " else ""
