@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     @Volatile private var entryMarketStale = false
     private var entryMonitorButton: Button? = null
     private var entryStatusText: TextView? = null
+    private var entryStatusCard: LinearLayout? = null
     private var entryGeneralStatus: String = "در حال آماده‌سازی پایش زنده"
     private val entrySymbolMessages = linkedMapOf<String, String>()
     private val entryExpiredSymbols = mutableSetOf<String>()
@@ -449,28 +450,37 @@ class MainActivity : Activity() {
         entryMarketStale = false
         entryMonitorRunning = true
         entryMonitorButton?.text = "توقف پایش زنده صف خرید"
-        val statusCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(18, 16, 18, 16)
-            setBackgroundColor(Color.WHITE)
+        // Reuse the single status panel. Repeated starts/reconnections update it
+        // instead of appending another panel to the screen.
+        val existingCard = entryStatusCard
+        val existingDetail = entryStatusText
+        if (existingCard == null || existingDetail == null || existingCard.parent !== content) {
+            val statusCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(18, 16, 18, 16)
+                setBackgroundColor(Color.WHITE)
+            }
+            val heading = TextView(this).apply {
+                text = "پایش زنده صف خرید"
+                textSize = 18f
+                setTextColor(Color.rgb(20, 70, 110))
+            }
+            val detail = TextView(this).apply {
+                text = buildEntryMonitorStatusText()
+                textSize = 14f
+                setTextColor(Color.DKGRAY)
+                setPadding(0, 8, 0, 0)
+            }
+            statusCard.addView(heading)
+            statusCard.addView(detail)
+            val lp = LinearLayout.LayoutParams(-1, -2)
+            lp.setMargins(0, 10, 0, 0)
+            content.addView(statusCard, lp)
+            entryStatusCard = statusCard
+            entryStatusText = detail
+        } else {
+            existingDetail.text = buildEntryMonitorStatusText()
         }
-        val heading = TextView(this).apply {
-            text = "پایش زنده صف خرید"
-            textSize = 18f
-            setTextColor(Color.rgb(20, 70, 110))
-        }
-        val detail = TextView(this).apply {
-            text = buildEntryMonitorStatusText()
-            textSize = 14f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, 8, 0, 0)
-        }
-        statusCard.addView(heading)
-        statusCard.addView(detail)
-        val lp = LinearLayout.LayoutParams(-1, -2)
-        lp.setMargins(0, 10, 0, 0)
-        content.addView(statusCard, lp)
-        entryStatusText = detail
 
         thread {
             try {
@@ -520,9 +530,8 @@ class MainActivity : Activity() {
                     }
                 }
                 if (entryMonitorRunning) {
-                    runOnUiThread {
-                        entryStatusText?.text = "اتصال پایش زنده پایان یافت؛ برای ادامه دوباره آن را شروع کن."
-                    }
+                    entryGeneralStatus = "اتصال پایش زنده پایان یافت؛ برای ادامه، اتصال را دوباره برقرار کن."
+                    refreshEntryMonitorStatus()
                 }
             } catch (e: Exception) {
                 if (entryMonitorRunning) {
