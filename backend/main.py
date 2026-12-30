@@ -31,6 +31,8 @@ async def restrict_public_api(request: Request, call_next):
         "/portfolio/history",
         "/portfolio/close",
         "/signals/performance",
+        "/analysis/fundamental/estimate",
+        "/analysis/fundamental",
         "/evaluate-signals",
     }
     if request.url.path not in allowed_paths:
@@ -3040,6 +3042,292 @@ def get_signal_performance(authorization: str = Header(default="")):
         }
     except requests.RequestException:
         raise HTTPException(status_code=502, detail="دریافت آمار عملکرد سیگنال‌ها ناموفق بود")
+
+
+
+
+def _fundai_dataset_catalog(api_key):
+    response = requests.get(
+        "https://fundai.ir/api/data/v1/datasets/",
+        headers={"Authorization": f"Bearer {api_key}"},
+        timeout=20
+    )
+    response.raise_for_status()
+    rows = (response.json() or {}).get("data") or []
+    return {row.get("key"): row for row in rows if isinstance(row, dict) and row.get("key")}
+
+
+def _fundamental_cost_estimate(api_key):
+    catalog = _fundai_dataset_catalog(api_key)
+    def cost(key, rows, fallback):
+        item = catalog.get(key)
+        if not item or item.get("available") is False:
+            return fallback
+        unit_cost = number(item.get("cost"))
+        per_rows = max(1, int(number(item.get("per_rows")) or 1))
+        return int(math.ceil(rows / per_rows) * unit_cost)
+    return {
+        "ratios": cost("ratios", 1, 20),
+        "statements_ttm": cost("statements_ttm", 1, 20),
+        "sales_raw": cost("sales_raw", 3, 45),
+        "prices": cost("prices", 20, 2),
+        "technical": cost("technical", 1, 1)
+    }
+
+
+def _fundamental_fetch_cached(cache_key, url, api_key, params, ttl):
+    def fetch():
+        response = requests.get(
+            url,
+            headers={"Authorization": f"Bearer {api_key}"},
+            params=params,
+            timeout=30
+        )
+        response.raise_for_status()
+        return {
+            "payload": response.json(),
+            "credits_charged": number(response.headers.get("X-Credits-Charged", 0)),
+            "credits_remaining": response.headers.get("X-Credits-Remaining"),
+            "updated_at": (response.json().get("meta") or {}).get("updated_at")
+        }
+    result, cached = get_cached_data(cache_key, fetch, ttl=ttl)
+    return result, cached
+
+
+def _fundamental_number(row, key):
+    value = row.get(key) if isinstance(row, dict) else None
+    return None if value is None else number(value)
+
+
+@app.get("/analysis/fundamental/estimate")
+def estimate_fundamental_analysis(symbol: str, authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+    symbol = str(symbol or "").strip()
+    if not symbol or len(symbol) > 40:
+        raise HTTPException(status_code=400, detail="نماد معتبر نیست")
+    api_key = os.getenv("FUNDAI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=500, detail="کلید FundAI تنظیم نشده است")
+    try:
+        catalog = get_fundai_company_catalog()
+        company = next((x for x in catalog if x.get("symbol") == symbol and not x.get("fund_type")), None)
+        if not company:
+            raise HTTPException(status_code=404, detail="نماد در فهرست شرکت‌های FundAI پیدا نشد")
+        estimate = _fundamental_cost_estimate(api_key)
+        total = sum(estimate.values())
+        account_response = requests.get(
+            "https://fundai.ir/api/data/v1/me/",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=15
+        )
+        account_response.raise_for_status()
+        account = (account_response.json() or {}).get("data") or {}
+        industry = company.get("industry") or {}
+        return {
+            "status": "ok",
+            "symbol": symbol,
+            "company_name": company.get("name"),
+            "industry": industry.get("name"),
+            "industry_slug": industry.get("slug"),
+            "estimated_credits": total,
+            "cost_breakdown": estimate,
+            "credits_remaining": account.get("credits"),
+            "can_run": number(account.get("credits")) >= total,
+            "cache_policy": "نسبت‌ها ۲۰ روز، صورت‌های مالی TTM سه ماه، فروش ماهانه ۳۰ روز، قیمت و تکنیکال یک روز کش می‌شوند؛ داده کش‌شده دوباره هزینه ندارد.",
+            "warning": "تحلیل عمیق دستی است و فقط پس از تأیید شما درخواست‌های پولی اجرا می‌شوند."
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"برآورد هزینه تحلیل ناموفق بود: {str(e)}")
+
+
+@app.post("/analysis/fundamental")
+async def run_fundamental_analysis(request: Request, authorization: str = Header(default="")):
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+    try:
+        body = await request.json()
+        symbol = str(body.get("symbol") or "").strip()
+        max_credits = int(body.get("max_credits") or 0)
+        if not symbol or len(symbol) > 40 or max_credits <= 0:
+            raise ValueError("ورودی نامعتبر")
+    except Exception:
+        raise HTTPException(status_code=400, detail="نماد یا سقف اعتبار تأییدشده معتبر نیست")
+
+    api_key = os.getenv("FUNDAI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=500, detail="کلید FundAI تنظیم نشده است")
+    try:
+        catalog = get_fundai_company_catalog()
+        company = next((x for x in catalog if x.get("symbol") == symbol and not x.get("fund_type")), None)
+        if not company:
+            raise HTTPException(status_code=404, detail="نماد در فهرست شرکت‌های FundAI پیدا نشد")
+        estimate = _fundamental_cost_estimate(api_key)
+        estimated_total = sum(estimate.values())
+        if estimated_total > max_credits:
+            raise HTTPException(status_code=409, detail=f"برآورد هزینه {estimated_total} اعتبار است و از سقف تأییدشده شما بیشتر است؛ هیچ داده پولی دریافت نشد.")
+
+        account_response = requests.get(
+            "https://fundai.ir/api/data/v1/me/",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=15
+        )
+        account_response.raise_for_status()
+        balance = number(((account_response.json() or {}).get("data") or {}).get("credits"))
+        if balance < estimated_total:
+            raise HTTPException(status_code=402, detail=f"اعتبار کافی نیست؛ موجودی {int(balance)} و برآورد هزینه {estimated_total} است.")
+
+        slug = company.get("slug")
+        base = f"https://fundai.ir/api/data/v1/companies/{slug}"
+        ratios, ratios_cached = _fundamental_fetch_cached(
+            f"fundamental_v1_{slug}_ratios", f"{base}/ratios/", api_key,
+            {"limit": 1}, 20 * 86400
+        )
+        ttm, ttm_cached = _fundamental_fetch_cached(
+            f"fundamental_v1_{slug}_ttm", f"{base}/statements/ttm/", api_key,
+            {"limit": 1}, 90 * 86400
+        )
+        sales, sales_cached = _fundamental_fetch_cached(
+            f"fundamental_v1_{slug}_sales3", f"{base}/sales/raw/", api_key,
+            {"limit": 3, "period": 1, "totals": "true", "attr": "sale_price"}, 30 * 86400
+        )
+        prices, prices_cached = _fundamental_fetch_cached(
+            f"fundamental_v1_{slug}_prices20", f"{base}/prices/", api_key,
+            {"limit": 20}, 86400
+        )
+        technical, technical_cached = _fundamental_fetch_cached(
+            f"fundamental_v1_{slug}_technical", f"{base}/technical/", api_key,
+            {"limit": 1}, 86400
+        )
+
+        ratio_rows = (ratios.get("payload") or {}).get("data") or []
+        ttm_rows = (ttm.get("payload") or {}).get("data") or []
+        sales_rows = (sales.get("payload") or {}).get("data") or []
+        price_rows = (prices.get("payload") or {}).get("data") or []
+        technical_rows = (technical.get("payload") or {}).get("data") or []
+        ratio = ratio_rows[0] if ratio_rows else {}
+        latest_ttm = {}
+        for row in ttm_rows:
+            if row.get("duration") and row.get("line_slug"):
+                latest_ttm[row.get("line_slug")] = row
+
+        def find_ttm(*needles):
+            for row in ttm_rows:
+                label = str(row.get("line_slug") or "") + " " + str(row.get("line_title") or "")
+                if any(n in label.lower() for n in needles):
+                    return _fundamental_number(row, "value")
+            return None
+
+        sales_values = [
+            number(row.get("value")) for row in sales_rows
+            if row.get("value") is not None and row.get("is_total")
+        ]
+        sales_growth = None
+        if len(sales_values) >= 2 and sales_values[-2] != 0:
+            sales_growth = round((sales_values[0] / sales_values[-1] - 1) * 100, 2)
+
+        avg_value = None
+        daily_values = [number(row.get("value_rial")) for row in price_rows if row.get("value_rial") is not None]
+        if daily_values:
+            avg_value = round(sum(daily_values) / len(daily_values))
+        closes = [number(row.get("close_price_rial") or row.get("close_rial")) for row in price_rows]
+        closes = [x for x in closes if x > 0]
+        volatility = None
+        if len(closes) >= 5:
+            returns = [(closes[i] / closes[i+1] - 1) * 100 for i in range(len(closes)-1) if closes[i+1] > 0]
+            if returns:
+                mean = sum(returns) / len(returns)
+                volatility = round(math.sqrt(sum((x-mean)**2 for x in returns)/len(returns)), 2)
+
+        metrics = {
+            "pe_ttm": _fundamental_number(ratio, "pe_ttm"),
+            "ps_ttm": _fundamental_number(ratio, "ps_ttm"),
+            "pb": _fundamental_number(ratio, "pb"),
+            "roe_ttm_pct": _fundamental_number(ratio, "roe_ttm_pct"),
+            "roa_ttm_pct": _fundamental_number(ratio, "roa_ttm_pct"),
+            "gross_margin_ttm_pct": _fundamental_number(ratio, "gross_margin_ttm_pct"),
+            "net_margin_ttm_pct": _fundamental_number(ratio, "net_margin_ttm_pct"),
+            "debt_to_equity": _fundamental_number(ratio, "debt_to_equity"),
+            "ocf_to_net_profit_ttm": _fundamental_number(ratio, "ocf_to_net_profit_ttm"),
+            "operating_cash_flow_ttm_million_rial": _fundamental_number(ratio, "operating_cash_flow_ttm_million_rial"),
+            "eps_ttm_rial": _fundamental_number(ratio, "eps_ttm_rial"),
+            "sales_growth_latest_vs_oldest_pct": sales_growth,
+            "average_daily_traded_value_rial": avg_value,
+            "daily_return_volatility_pct": volatility
+        }
+
+        score = 0
+        scored = 0
+        reasons = []
+        warnings = []
+        def judge(key, label, good, bad):
+            nonlocal score, scored
+            value = metrics.get(key)
+            if value is None:
+                return
+            scored += 1
+            if good(value):
+                score += 1
+                reasons.append(label + ": مناسب")
+            elif bad(value):
+                reasons.append(label + ": نیازمند احتیاط")
+                warnings.append(label + " وضعیت نامطلوب دارد")
+
+        judge("roe_ttm_pct", "بازده حقوق صاحبان سهام", lambda v: v >= 15, lambda v: v < 5)
+        judge("gross_margin_ttm_pct", "حاشیه سود ناخالص", lambda v: v >= 20, lambda v: v < 5)
+        judge("net_margin_ttm_pct", "حاشیه سود خالص", lambda v: v >= 10, lambda v: v < 0)
+        judge("ocf_to_net_profit_ttm", "پوشش سود با جریان نقد عملیاتی", lambda v: v >= 0.8, lambda v: v < 0)
+        judge("sales_growth_latest_vs_oldest_pct", "روند فروش سه‌ماهه", lambda v: v > 0, lambda v: v < -10)
+        judge("debt_to_equity", "اهرم مالی", lambda v: v < 1, lambda v: v > 2)
+        if metrics["pe_ttm"] is not None and metrics["pe_ttm"] <= 0:
+            warnings.append("P/E غیرمثبت است؛ سودآوری جاری ممکن است منفی یا نامتعارف باشد.")
+        if metrics["average_daily_traded_value_rial"] is not None and metrics["average_daily_traded_value_rial"] < 5_000_000_000:
+            warnings.append("میانگین ارزش معاملات روزانه پایین است؛ ریسک نقدشوندگی را جدی بگیر.")
+        if metrics["daily_return_volatility_pct"] is not None and metrics["daily_return_volatility_pct"] > 4:
+            warnings.append("نوسان روزانه اخیر بالاست؛ اندازه موقعیت و حد ضرر باید محافظه‌کارانه باشد.")
+
+        industry = company.get("industry") or {}
+        peers = [
+            {"symbol": x.get("symbol"), "name": x.get("name")}
+            for x in catalog
+            if (x.get("industry") or {}).get("slug") == industry.get("slug")
+            and x.get("symbol") != symbol and not x.get("fund_type")
+        ][:8]
+        charged = sum(number(x.get("credits_charged")) for x in (ratios, ttm, sales, prices, technical))
+        remaining_headers = [x.get("credits_remaining") for x in (ratios, ttm, sales, prices, technical) if x.get("credits_remaining") is not None]
+        return {
+            "status": "ok",
+            "symbol": symbol,
+            "company_name": company.get("name"),
+            "industry": industry.get("name"),
+            "industry_peer_count": len([x for x in catalog if (x.get("industry") or {}).get("slug") == industry.get("slug") and x.get("symbol") != symbol]),
+            "industry_peers": peers,
+            "metrics": metrics,
+            "fundamental_score": score,
+            "fundamental_score_max": scored,
+            "assessment": "مطلوب بررسی بیشتر" if scored == 0 else ("قوی‌تر از نظر داده‌های موجود" if score / scored >= 0.7 else ("ترکیبی و نیازمند احتیاط" if score / scored >= 0.4 else "دارای ریسک بنیادی قابل توجه")),
+            "positive_factors": reasons,
+            "risk_flags": warnings,
+            "data_dates": {
+                "ratios": (ratios.get("payload") or {}).get("meta", {}).get("updated_at"),
+                "ttm": (ttm.get("payload") or {}).get("meta", {}).get("updated_at"),
+                "sales": (sales.get("payload") or {}).get("meta", {}).get("updated_at"),
+                "prices": (prices.get("payload") or {}).get("meta", {}).get("updated_at")
+            },
+            "cache": {"ratios": ratios_cached, "ttm": ttm_cached, "sales": sales_cached, "prices": prices_cached, "technical": technical_cached},
+            "credits_estimated": estimated_total,
+            "credits_charged": charged,
+            "credits_remaining": remaining_headers[-1] if remaining_headers else None,
+            "note": "این ارزیابی غربال اولیه است، نه پیش‌بینی قیمت. فهرست هم‌صنعتی‌ها برای مقایسه معرفی شده؛ رتبه‌بندی هم‌صنعتی در این نسخه انجام نمی‌شود. آستانه‌های امتیازدهی عمومی‌اند و باید با صنعت تطبیق داده شوند."
+        }
+    except HTTPException:
+        raise
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"دریافت داده بنیادی از FundAI ناموفق بود: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"تحلیل بنیادی کامل نشد: {str(e)}")
 
 
 @app.get("/portfolio")
