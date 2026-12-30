@@ -1072,9 +1072,21 @@ def calculate_sell_score(price, technical):
         score += 2
         reasons.append("روند نزولی قدرتمند")
 
+    # Money-flow confirmation is included only when FundAI supplies it.
+    # Missing flow fields never create a negative score by default.
+    net_flow = price.get("individual_net_flow_rial")
+    buyer_power = price.get("individual_buyer_power")
+    if net_flow is not None and number(net_flow) < 0:
+        score += 1
+        reasons.append("خروج پول حقیقی")
+    if buyer_power is not None and number(buyer_power) > 0 and number(buyer_power) < 1:
+        score += 1
+        reasons.append("قدرت فروشنده حقیقی بیشتر از خریدار")
+
     return {
         "sell_score": score,
-        "sell_reasons": reasons
+        "sell_reasons": reasons,
+        "sell_score_max": 12
     }
 
 def determine_signal_type(price, technical):
@@ -2905,22 +2917,56 @@ def _monitor_open_portfolio_positions(positions):
             alert_text = f"قیمت به هدف ثبت‌شده نزدیک شده است؛ فاصله تا هدف حدود {target_distance_percent}٪ است."
         elif score >= 8:
             alert_code = "strong_sell_warning"
-            alert_text = "هشدار تکنیکال فروش قوی؛ پیش از تصمیم، شرایط سهم را بررسی کن."
+            alert_text = "هشدار تکنیکال فروش قوی؛ شرایط خروج را بررسی کن."
         elif score >= 6:
             alert_code = "sell_watch"
-            alert_text = "نشانه‌های ضعف تکنیکال دیده شده؛ فعلاً سهم را با دقت بیشتری زیر نظر بگیر."
+            alert_text = "نشانه‌های ضعف تکنیکال دیده شده؛ سهم نیازمند بازبینی است."
         else:
             alert_code = "hold_watch"
             alert_text = "فعلاً هشدار تکنیکال فروش قوی یا نزدیک‌شدن به حدود قیمت ثبت‌شده دیده نشده است."
 
+        # Flag old market data explicitly; never present it as a fresh assessment.
+        market_date_value = data.get("market_date")
+        market_age_days = None
+        if market_date_value:
+            try:
+                market_age_days = max(
+                    0, (now_tehran.date() - datetime.strptime(market_date_value, "%Y-%m-%d").date()).days
+                )
+            except (TypeError, ValueError):
+                market_age_days = None
+        data_is_stale = market_age_days is not None and market_age_days > 4
+        if data_is_stale:
+            alert_code = "stale_data"
+            alert_text = "داده بازار قدیمی است؛ تا دریافت داده تازه، به این ارزیابی برای تصمیم خروج تکیه نکن."
+
+        exit_reference_price = None
+        if alert_code == "stop_loss":
+            exit_reference_price = float(stop)
+        elif alert_code == "target_reached":
+            exit_reference_price = float(target)
+
+        sell_reasons = data.get("sell_reasons", [])
         row.update({
             "monitor_status": "ok",
             "current_price_rial": current,
             "market_date": data.get("market_date"),
             "market_date_jalali": data.get("market_date_jalali"),
+            "market_age_days": market_age_days,
+            "data_is_stale": data_is_stale,
             "profit_loss_percent": pnl_percent,
             "sell_score": score,
-            "sell_reasons": data.get("sell_reasons", []),
+            "sell_score_max": data.get("sell_score_max", 12),
+            "sell_strength": "strong" if score >= 8 else ("watch" if score >= 6 else "low"),
+            "sell_reasons": sell_reasons,
+            "sell_reasons_text": "؛ ".join(sell_reasons) if sell_reasons else "معیارهای هشدار فروش فعال نشده‌اند.",
+            "suggested_action": (
+                "urgent_review" if alert_code in ("stop_loss", "strong_sell_warning")
+                else "review" if alert_code in ("target_reached", "near_stop_loss", "near_target", "sell_watch")
+                else "hold_watch" if alert_code == "hold_watch"
+                else "wait_for_fresh_data"
+            ),
+            "exit_reference_price_rial": exit_reference_price,
             "stop_distance_percent": stop_distance_percent,
             "target_distance_percent": target_distance_percent,
             "alert_code": alert_code,
