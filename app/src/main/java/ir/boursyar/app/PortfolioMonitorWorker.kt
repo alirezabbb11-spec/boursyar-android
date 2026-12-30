@@ -1,13 +1,12 @@
 package ir.boursyar.app
 
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -17,7 +16,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
@@ -144,7 +142,7 @@ class PortfolioMonitorWorker(
 
     private fun ensureChannel(manager: NotificationManager) {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = Notification.Channel(
+            val channel = NotificationChannel(
                 CHANNEL_ID,
                 "هشدارهای فروش بورس‌یار",
                 NotificationManager.IMPORTANCE_HIGH
