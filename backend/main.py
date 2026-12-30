@@ -2860,6 +2860,9 @@ def _monitor_open_portfolio_positions(positions):
                 "market_date_jalali": price.get("date_jalali"),
                 "sell_score": int(sell_result.get("sell_score", 0)),
                 "sell_reasons": sell_result.get("sell_reasons", []),
+                "atr_14_rial": number(technical.get("atr_14_rial")) if technical.get("atr_14_rial") is not None else None,
+                "ema_20_rial": number(technical.get("ema_20_rial")) if technical.get("ema_20_rial") is not None else None,
+                "psar_rial": number(technical.get("psar_rial")) if technical.get("psar_rial") is not None else None,
                 "checked_at": now_tehran.isoformat()
             }
 
@@ -2945,10 +2948,19 @@ def _monitor_open_portfolio_positions(positions):
             alert_text = "داده بازار قدیمی است؛ تا دریافت داده تازه، به این ارزیابی برای تصمیم خروج تکیه نکن."
 
         exit_reference_price = None
+        exit_reference_source = None
         if alert_code == "stop_loss":
             exit_reference_price = float(stop)
+            exit_reference_source = "user_stop"
         elif alert_code == "target_reached":
             exit_reference_price = float(target)
+            exit_reference_source = "user_target"
+        elif alert_code in ("strong_sell_warning", "sell_watch") and not data_is_stale:
+            atr = number(data.get("atr_14_rial"))
+            if atr > 0:
+                # A volatility-adjusted protective threshold, not a guaranteed execution price.
+                exit_reference_price = round(max(0, current - 2.0 * atr), 2)
+                exit_reference_source = "atr_2x"
 
         sell_reasons = data.get("sell_reasons", [])
         row.update({
@@ -2971,6 +2983,10 @@ def _monitor_open_portfolio_positions(positions):
                 else "wait_for_fresh_data"
             ),
             "exit_reference_price_rial": exit_reference_price,
+            "exit_reference_source": exit_reference_source,
+            "atr_14_rial": data.get("atr_14_rial"),
+            "ema_20_rial": data.get("ema_20_rial"),
+            "psar_rial": data.get("psar_rial"),
             "stop_distance_percent": stop_distance_percent,
             "target_distance_percent": target_distance_percent,
             "alert_code": alert_code,
