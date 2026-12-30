@@ -9,6 +9,7 @@ on:
       - main
       - boursyar-final-hardening
       - boursyar-credits-display
+      - feature/live-entry-depth-monitor
 
 concurrency:
   group: boursyar-android-apk-build
