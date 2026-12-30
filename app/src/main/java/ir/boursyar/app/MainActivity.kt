@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     @Volatile private var entryMarketStale = false
     private var entryMonitorButton: Button? = null
     private var entryStatusText: TextView? = null
+    private var entryGeneralStatus: String = "در حال آماده‌سازی پایش زنده"
+    private val entrySymbolMessages = linkedMapOf<String, String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -376,12 +378,13 @@ class MainActivity : Activity() {
 
     private fun stopEntryMonitor(message: String) {
         entryMonitorRunning = false
+        if (message.isNotBlank()) entryGeneralStatus = message
         try { entryStreamConnection?.disconnect() } catch (_: Exception) {}
         entryStreamConnection = null
         runOnUiThread {
             entryMonitorButton?.text = "شروع دوباره پایش زنده صف خرید"
             if (message.isNotBlank()) {
-                entryStatusText?.text = message
+                refreshEntryMonitorStatus()
             }
         }
     }
@@ -410,6 +413,9 @@ class MainActivity : Activity() {
     }
 
     private fun startEntryMonitor(candidates: List<Pair<String, Long>>) {
+        entrySymbolMessages.clear()
+        candidates.forEach { entrySymbolMessages[it.first] = "${it.first}: در انتظار اولین داده زنده..." }
+        entryGeneralStatus = "در حال اتصال امن به داده عرضه و تقاضا..."
         val token = readToken()
         if (token.isNullOrBlank()) { askPairingCode(); return }
         if (candidates.isEmpty() || candidates.size > 5) {
@@ -432,7 +438,7 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(20, 70, 110))
         }
         val detail = TextView(this).apply {
-            text = "در حال اتصال امن به داده عرضه و تقاضا..."
+            text = buildEntryMonitorStatusText()
             textSize = 14f
             setTextColor(Color.DKGRAY)
             setPadding(0, 8, 0, 0)
@@ -499,9 +505,8 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 if (entryMonitorRunning) {
                     val detail = e.message ?: "خطای نامشخص"
-                    runOnUiThread {
-                        entryStatusText?.text = "پایش زنده برقرار نشد: $detail\nهیچ سفارشی ثبت نشده است."
-                    }
+                    entryGeneralStatus = "پایش زنده برقرار نشد: $detail\nهیچ سفارشی ثبت نشده است."
+                    refreshEntryMonitorStatus()
                 }
             } finally {
                 entryMonitorRunning = false
@@ -514,6 +519,20 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun buildEntryMonitorStatusText(): String {
+        val symbols = entrySymbolMessages.values.joinToString("\n\n")
+        return buildString {
+            append(entryGeneralStatus)
+            if (symbols.isNotBlank()) append("\n\n").append(symbols)
+            append("\n\nاین پایش فقط هشدار تحلیلی است و هیچ سفارشی ثبت نمی‌کند.")
+        }
+    }
+
+    private fun refreshEntryMonitorStatus() {
+        val text = buildEntryMonitorStatusText()
+        runOnUiThread { entryStatusText?.text = text }
+    }
+
     private fun handleEntryStreamEvent(
         eventName: String,
         rawData: String,
@@ -523,7 +542,8 @@ class MainActivity : Activity() {
             val payload = JSONObject(rawData)
             if (eventName == "error") {
                 val detail = payload.optString("detail", payload.optString("error", "خطای جریان زنده"))
-                runOnUiThread { entryStatusText?.text = "خطای پایش زنده: $detail" }
+                entryGeneralStatus = "خطای پایش زنده: $detail"
+                refreshEntryMonitorStatus()
                 return
             }
             if (eventName == "status") {
@@ -538,7 +558,8 @@ class MainActivity : Activity() {
                     !marketOpen -> "بازار هنوز باز نیست یا ساعت معاملات تمام شده است؛ پایش در انتظار داده بازار است."
                     else -> "اتصال برقرار است؛ تأخیر داده حدود $delay دقیقه است. در انتظار تغییر صف نمادها..."
                 }
-                runOnUiThread { entryStatusText?.text = message }
+                entryGeneralStatus = message
+                refreshEntryMonitorStatus()
                 return
             }
             if (eventName != "depth") return
@@ -578,9 +599,8 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            runOnUiThread {
-                entryStatusText?.text = "$message\nآخرین داده: $readAt\nاین پایش فقط هشدار تحلیلی است و هیچ سفارشی ثبت نمی‌کند."
-            }
+            entrySymbolMessages[symbol] = "$message\nآخرین داده: $readAt"
+            refreshEntryMonitorStatus()
         } catch (e: Exception) {
             runOnUiThread {
                 entryStatusText?.text = "خواندن داده پایش زنده ناموفق بود؛ تا دریافت داده معتبر هیچ ورود تأیید نمی‌شود."
