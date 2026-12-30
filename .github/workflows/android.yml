@@ -1,6 +1,9 @@
 name: Build Boursyar APK
 
 on:
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
   schedule:
     - cron: '17 3 * * 1,4'
@@ -9,6 +12,8 @@ on:
       - main
       - boursyar-final-hardening
       - boursyar-credits-display
+      - hardening/portfolio-analysis
+      - hardening/deep-analysis
 
 concurrency:
   group: boursyar-android-apk-build
@@ -48,6 +53,10 @@ jobs:
           fi
       - name: Check backend Python syntax
         run: python -m py_compile backend/main.py
+      - name: Run backend scoring tests
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m unittest discover -s backend -p 'test_*.py'
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
