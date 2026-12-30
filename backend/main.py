@@ -3271,8 +3271,25 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             "eps_ttm_rial": _fundamental_number(ratio, "eps_ttm_rial"),
             "sales_growth_latest_vs_oldest_pct": sales_growth,
             "average_daily_traded_value_rial": avg_value,
-            "daily_return_volatility_pct": volatility
+            "daily_return_volatility_pct": volatility,
+            "rsi_14": _fundamental_number(technical_rows[0], "rsi_14") if technical_rows else None,
+            "adx_14": _fundamental_number(technical_rows[0], "adx_14") if technical_rows else None,
+            "macd_histogram_rial": _fundamental_number(technical_rows[0], "macd_histogram_rial") if technical_rows else None,
+            "atr_14_rial": _fundamental_number(technical_rows[0], "atr_14_rial") if technical_rows else None,
+            "sma_20_rial": _fundamental_number(technical_rows[0], "sma_20_rial") if technical_rows else None,
+            "ema_20_rial": _fundamental_number(technical_rows[0], "ema_20_rial") if technical_rows else None
         }
+        financial_highlights = [
+            {
+                "title": row.get("line_title"),
+                "line": row.get("line_slug"),
+                "period": row.get("period_end_jalali") or row.get("period_end"),
+                "value": row.get("value"),
+                "unit": row.get("unit")
+            }
+            for row in ttm_rows[:24]
+            if isinstance(row, dict) and row.get("value") is not None
+        ]
 
         score = 0
         scored = 0
@@ -3321,6 +3338,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             "industry_peer_count": len([x for x in catalog if (x.get("industry") or {}).get("slug") == industry.get("slug") and x.get("symbol") != symbol]),
             "industry_peers": peers,
             "metrics": metrics,
+            "financial_statement_highlights": financial_highlights,
             "fundamental_score": score,
             "fundamental_score_max": scored,
             "assessment": "مطلوب بررسی بیشتر" if scored == 0 else ("قوی‌تر از نظر داده‌های موجود" if score / scored >= 0.7 else ("ترکیبی و نیازمند احتیاط" if score / scored >= 0.4 else "دارای ریسک بنیادی قابل توجه")),
