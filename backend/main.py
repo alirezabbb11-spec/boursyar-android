@@ -28,9 +28,7 @@ async def restrict_public_api(request: Request, call_next):
         "/scan-on-open",
         "/entry-stream",
         "/portfolio",
-        "/portfolio/history",
         "/portfolio/close",
-        "/signals/performance",
         "/analysis/fundamental/estimate",
         "/analysis/fundamental",
         "/evaluate-signals",
@@ -3005,63 +3003,6 @@ def _monitor_open_portfolio_positions(positions):
 
 
 
-@app.get("/signals/performance")
-def get_signal_performance(authorization: str = Header(default="")):
-    if not _valid_app_token(authorization):
-        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
-    supabase_url = os.getenv("SUPABASE_URL", "").strip()
-    secret_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
-    if not supabase_url or not secret_key:
-        raise HTTPException(status_code=500, detail="تنظیمات پایگاه داده ناقص است")
-    try:
-        response = requests.get(
-            f"{supabase_url}/rest/v1/signals",
-            headers={
-                "apikey": secret_key,
-                "Authorization": f"Bearer {secret_key}",
-                "Accept": "application/json"
-            },
-            params={
-                "select": "id,symbol,signal_type,signal_date,entry_price,status,return_5_days,return_10_days,return_20_days",
-                "status": "eq.completed",
-                "order": "signal_date.desc",
-                "limit": 500
-            },
-            timeout=20
-        )
-        response.raise_for_status()
-        rows = response.json()
-        metrics = {}
-        for horizon in (5, 10, 20):
-            key = f"return_{horizon}_days"
-            values = []
-            for row in rows:
-                value = row.get(key)
-                try:
-                    parsed = float(value)
-                    if math.isfinite(parsed):
-                        values.append(parsed)
-                except (TypeError, ValueError):
-                    continue
-            metrics[str(horizon)] = {
-                "sample_size": len(values),
-                "win_rate_percent": round(sum(1 for value in values if value > 0) / len(values) * 100, 2) if values else None,
-                "average_return_percent": round(sum(values) / len(values), 2) if values else None,
-                "best_return_percent": round(max(values), 2) if values else None,
-                "worst_return_percent": round(min(values), 2) if values else None
-            }
-        return {
-            "status": "ok",
-            "completed_signals": len(rows),
-            "metrics": metrics,
-            "note": "آمار بر اساس سیگنال‌های تکمیل‌شده و بازده ثبت‌شده است؛ کارمزد، صف خرید/فروش و لغزش قیمت در آن لحاظ نشده است."
-        }
-    except requests.RequestException:
-        raise HTTPException(status_code=502, detail="دریافت آمار عملکرد سیگنال‌ها ناموفق بود")
-
-
-
-
 def _fundai_dataset_catalog(api_key):
     response = requests.get(
         "https://fundai.ir/api/data/v1/datasets/",
@@ -3390,30 +3331,6 @@ def get_portfolio(authorization: str = Header(default="")):
         return {"status": "ok", "positions": positions, "portfolio_monitor": monitor}
     except requests.RequestException:
         raise HTTPException(status_code=502, detail="دریافت سبد سهام ناموفق بود")
-
-
-@app.get("/portfolio/history")
-def get_portfolio_history(authorization: str = Header(default="")):
-    if not _valid_app_token(authorization):
-        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
-    base, headers = _portfolio_headers()
-    try:
-        response = requests.get(
-            f"{base}/rest/v1/portfolio_positions",
-            headers=headers,
-            params={"select": "*", "status": "eq.closed", "order": "sell_date.desc", "limit": 200},
-            timeout=20
-        )
-        response.raise_for_status()
-        positions = response.json()
-        for row in positions:
-            row["realized_profit"] = (
-                (float(row.get("sell_price") or 0) - float(row.get("buy_price") or 0))
-                * float(row.get("quantity") or 0)
-            )
-        return {"status": "ok", "positions": positions}
-    except requests.RequestException:
-        raise HTTPException(status_code=502, detail="دریافت تاریخچه معاملات ناموفق بود")
 
 
 @app.post("/portfolio")
