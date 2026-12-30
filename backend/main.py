@@ -3376,6 +3376,7 @@ async def add_portfolio_position(request: Request, authorization: str = Header(d
 
 
 @app.post("/portfolio/remove")
+@app.post("/portfolio/remove-position")
 async def remove_portfolio_position(request: Request, authorization: str = Header(default="")):
     if not _valid_app_token(authorization):
         raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")

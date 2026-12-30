@@ -426,28 +426,6 @@ class MainActivity : Activity() {
                     addCard("سیگنالی یافت نشد", "در آخرین بررسی، سیگنال معتبری ذخیره نشده است.")
                 } else {
                     renderSignalSection("سیگنال‌های امروز", todaySignals)
-                    val oldCount = oldPendingSignals.size + archivedSignals.size
-                    if (oldCount > 0) {
-                        val oldContainer = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            visibility = android.view.View.GONE
-                        }
-                        val oldToggle = Button(this).apply {
-                            text = "سهم‌های قدیمی‌تر ($oldCount)  ▼"
-                            setOnClickListener {
-                                val expand = oldContainer.visibility != android.view.View.VISIBLE
-                                oldContainer.visibility = if (expand) android.view.View.VISIBLE else android.view.View.GONE
-                                text = "سهم‌های قدیمی‌تر ($oldCount)  " + if (expand) "▲" else "▼"
-                            }
-                        }
-                        content.addView(oldToggle)
-                        content.addView(oldContainer)
-                        val mainContent = content
-                        content = oldContainer
-                        renderSignalSection("سیگنال‌های روزهای قبل — نیازمند بازبینی", oldPendingSignals, true)
-                        renderSignalSection("سوابق تکمیل‌شده یا غیرفعال", archivedSignals)
-                        content = mainContent
-                    }
                     if (todaySignals.isEmpty()) {
                         addCard("بدون سیگنال جدید امروز", "هیچ سیگنالی با تاریخ امروز ثبت نشده است؛ موارد قدیمی پیشنهاد ورود امروز نیستند.")
                     }
@@ -880,7 +858,7 @@ class MainActivity : Activity() {
             .setPositiveButton("حذف از پایش") { _, _ ->
                 thread {
                     try {
-                        requestJson("/portfolio/remove", "POST", token, JSONObject().put("id", id))
+                        requestJson("/portfolio/remove-position", "POST", token, JSONObject().put("id", id))
                         runOnUiThread { loadPortfolio() }
                     } catch (e: Exception) {
                         runOnUiThread { status.text = "حذف از پایش ناموفق بود: ${e.message ?: "خطای نامشخص"}" }
