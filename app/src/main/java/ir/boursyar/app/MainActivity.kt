@@ -292,37 +292,60 @@ class MainActivity : Activity() {
                 } else if ((scanStatus == "error" || scanStatus == "failed") && scanDetail.isNotBlank()) {
                     addCard("وضعیت اسکن", scanDetail)
                 }
-                if (rows.length() == 0) addCard("سیگنالی یافت نشد", "در آخرین بررسی، سیگنال معتبری ذخیره نشده است.")
+                val todaySignals = mutableListOf<JSONObject>()
+                val oldPendingSignals = mutableListOf<JSONObject>()
+                val archivedSignals = mutableListOf<JSONObject>()
                 for (i in 0 until rows.length()) {
-                    val r = rows.getJSONObject(i)
-                    val signalType = when (r.optString("signal_type")) {
-                        "buy" -> "خرید"; "sell" -> "فروش"; else -> "نامشخص"
+                    val signal = rows.optJSONObject(i) ?: continue
+                    val signalDate = signal.optString("signal_date")
+                    when {
+                        signalDate == todayTehran -> todaySignals.add(signal)
+                        signal.optString("status") == "pending" -> oldPendingSignals.add(signal)
+                        else -> archivedSignals.add(signal)
                     }
-                    val reasons = r.optJSONArray("reason") ?: JSONArray()
-                    val reasonText = (0 until reasons.length()).joinToString("\n") { "• " + reasons.optString(it) }
-                    val waitingForQueue = (0 until reasons.length()).any {
-                        reasons.optString(it).contains("صف خرید قفل است")
+                }
+
+                fun renderSignalSection(title: String, items: List<JSONObject>, oldWarning: Boolean = false) {
+                    if (items.isEmpty()) return
+                    addCard(title, if (oldWarning) "این موارد مربوط به روزهای قبل‌اند؛ وضعیت pending در پایگاه داده به معنی معتبر بودن زمان ورود امروز نیست. پیش از هر تصمیم باید دوباره بررسی شوند." else "${items.size} مورد")
+                    for (r in items) {
+                        val signalType = when (r.optString("signal_type")) {
+                            "buy" -> "خرید"; "sell" -> "فروش"; else -> "نامشخص"
+                        }
+                        val reasons = r.optJSONArray("reason") ?: JSONArray()
+                        val reasonText = (0 until reasons.length()).joinToString("\n") { "• " + reasons.optString(it) }
+                        val waitingForQueue = (0 until reasons.length()).any {
+                            reasons.optString(it).contains("صف خرید قفل است")
+                        }
+                        val signalStatus = if (waitingForQueue) {
+                            "انتظار برای باز شدن صف خرید"
+                        } else when (r.optString("status")) {
+                            "pending" -> if (oldWarning) "قدیمی؛ نیازمند ارزیابی مجدد" else "در انتظار ارزیابی"
+                            "completed" -> "ارزیابی تکمیل شده"
+                            else -> r.optString("status")
+                        }
+                        if (!oldWarning && r.optString("signal_type") == "buy" && r.optString("status") == "pending") {
+                            queueCandidates.add(Pair(r.optString("symbol"), r.optLong("entry_price")))
+                        }
+                        addCard(
+                            r.optString("symbol") + " - " + signalType,
+                            "تاریخ: " + r.optString("signal_date") +
+                            "\nقیمت ورود: " + r.optLong("entry_price") + " ریال" +
+                            "\nامتیاز: " + r.optInt("score") + "/15" +
+                            "\nوضعیت: " + signalStatus + "\n\n" + reasonText
+                        )
                     }
-                    val signalStatus = if (waitingForQueue) {
-                        "انتظار برای باز شدن صف خرید"
-                    } else when (r.optString("status")) {
-                        "pending" -> "در انتظار ارزیابی"; "completed" -> "ارزیابی تکمیل شده"; else -> r.optString("status")
+                }
+
+                if (rows.length() == 0) {
+                    addCard("سیگنالی یافت نشد", "در آخرین بررسی، سیگنال معتبری ذخیره نشده است.")
+                } else {
+                    renderSignalSection("سیگنال‌های امروز", todaySignals)
+                    renderSignalSection("سیگنال‌های روزهای قبل — نیازمند بازبینی", oldPendingSignals, true)
+                    renderSignalSection("سوابق تکمیل‌شده یا غیرفعال", archivedSignals)
+                    if (todaySignals.isEmpty()) {
+                        addCard("بدون سیگنال جدید امروز", "هیچ سیگنالی با تاریخ امروز ثبت نشده است؛ موارد قدیمی پیشنهاد ورود امروز نیستند.")
                     }
-                    if (
-                        r.optString("signal_type") == "buy" &&
-                        r.optString("status") == "pending" &&
-                        r.optString("signal_date") == todayTehran
-                    ) {
-                        queueCandidates.add(Pair(r.optString("symbol"), r.optLong("entry_price")))
-                    }
-                    val headingPrefix = if (scanStatus == "blocked") "سابقه ذخیره‌شده | " else ""
-                    addCard(
-                        headingPrefix + r.optString("symbol") + " - " + signalType,
-                        "تاریخ: " + r.optString("signal_date") +
-                        "\nقیمت ورود: " + r.optLong("entry_price") + " ریال" +
-                        "\nامتیاز: " + r.optInt("score") + "/15" +
-                        "\nوضعیت: " + signalStatus + "\n\n" + reasonText
-                    )
                 }
                 if (queueCandidates.isNotEmpty()) {
                     val monitorButton = Button(this).apply {
