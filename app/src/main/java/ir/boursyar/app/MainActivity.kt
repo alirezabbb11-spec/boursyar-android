@@ -503,7 +503,12 @@ class MainActivity : Activity() {
                         bestAsk <= 0 -> "$symbol: قیمت بهترین فروشنده معتبر نیست؛ ورود تأیید نشد."
                         premium > 1.0 -> "$symbol: صف باز شده، اما بهترین فروشنده " + bestAsk.toLong() + " ریال است؛ " + String.format(java.util.Locale.US, "%.2f", premium) + "٪ بالاتر از قیمت سیگنال. فعلاً صبر."
                         ratio < 1.0 -> "$symbol: صف باز شده، اما ارزش سفارش‌های خرید هنوز از فروش کمتر است؛ ورود تأیید نشد."
-                        else -> "$symbol: شرایط اولیه ورود برقرار است. بهترین عرضه " + bestAsk.toLong() + " ریال، فاصله از قیمت سیگنال " + String.format(java.util.Locale.US, "%.2f", premium) + "٪ و نسبت ارزش خرید به فروش " + String.format(java.util.Locale.US, "%.2f", ratio) + " است. پیش از سفارش، خودت تابلو را هم بررسی کن.
+                        else -> "$symbol: شرایط اولیه ورود برقرار است. بهترین عرضه " +
+                            bestAsk.toLong() + " ریال، فاصله از قیمت سیگنال " +
+                            String.format(java.util.Locale.US, "%.2f", premium) +
+                            "٪ و نسبت ارزش خرید به فروش " +
+                            String.format(java.util.Locale.US, "%.2f", ratio) +
+                            " است. پیش از سفارش، خودت تابلو را هم بررسی کن."
                     }
                 }
             }
