@@ -1791,6 +1791,16 @@ def _analyze_market_candidate(stock, market_date, api_key):
                 money_flow_score += 2
                 reasons.append("قدرت فروشنده حقیقی بیشتر از خریدار")
 
+    # A locked buy queue is not an executable entry. Keep the candidate visible,
+    # but clearly label it as waiting for the queue to open.
+    buy_queue_value = stock.get("buy_queue")
+    buy_queue_locked = (
+        buy_queue_value is True
+        or str(buy_queue_value).strip().lower() in ("true", "1", "yes")
+    )
+    if signal_type == "buy" and buy_queue_locked:
+        reasons.append("صف خرید قفل است؛ وضعیت ورود: انتظار برای باز شدن صف")
+
     return {
         "symbol": symbol,
         "slug": slug,
