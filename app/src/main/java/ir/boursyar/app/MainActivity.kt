@@ -849,6 +849,13 @@ class MainActivity : Activity() {
                     addCard("ارزش‌گذاری و سودآوری", metric("pe_ttm", "P/E") + "\n" + metric("ps_ttm", "P/S") + "\n" + metric("pb", "P/B") + "\n" + metric("roe_ttm_pct", "ROE", "٪") + "\n" + metric("roa_ttm_pct", "ROA", "٪") + "\n" + metric("gross_margin_ttm_pct", "حاشیه سود ناخالص", "٪") + "\n" + metric("net_margin_ttm_pct", "حاشیه سود خالص", "٪") + "\n" + metric("eps_ttm_rial", "EPS چهار فصل اخیر", " ریال"))
                     addCard("روند فروش و کیفیت سود", metric("sales_growth_latest_vs_oldest_pct", "تغییر فروش سه ماه اخیر", "٪") + "\n" + metric("ocf_to_net_profit_ttm", "نسبت جریان نقد عملیاتی به سود") + "\n" + metric("operating_cash_flow_ttm_million_rial", "جریان نقد عملیاتی", " میلیون ریال") + "\n" + metric("debt_to_equity", "نسبت بدهی به حقوق صاحبان سهام"))
                     addCard("نقدشوندگی و ریسک", metric("average_daily_traded_value_rial", "میانگین ارزش معاملات روزانه", " ریال") + "\n" + metric("daily_return_volatility_pct", "نوسان روزانه اخیر", "٪"))
+                    addCard("وضعیت تکنیکال", metric("rsi_14", "RSI") + "\n" + metric("adx_14", "قدرت روند ADX") + "\n" + metric("macd_histogram_rial", "هیستوگرام MACD", " ریال") + "\n" + metric("atr_14_rial", "ATR ۱۴ روزه", " ریال") + "\n" + metric("sma_20_rial", "میانگین ۲۰ روزه", " ریال") + "\n" + metric("ema_20_rial", "میانگین نمایی ۲۰ روزه", " ریال"))
+                    val statements = result.optJSONArray("financial_statement_highlights") ?: JSONArray()
+                    val statementText = (0 until statements.length()).joinToString("\n") {
+                        val item = statements.optJSONObject(it) ?: JSONObject()
+                        "• ${item.optString("title")} (${item.optString("period")}): ${item.optString("value")} ${item.optString("unit")}"
+                    }
+                    addCard("اقلام اصلی صورت سود و زیان چهار فصل اخیر", statementText.ifBlank { "اقلام صورت مالی در دسترس نبود." })
                     val positives = result.optJSONArray("positive_factors") ?: JSONArray()
                     addCard("نکات مثبت", (0 until positives.length()).joinToString("\n") { "• " + positives.optString(it) }.ifBlank { "داده کافی برای تأیید نکته مثبت وجود ندارد." })
                     val risks = result.optJSONArray("risk_flags") ?: JSONArray()
