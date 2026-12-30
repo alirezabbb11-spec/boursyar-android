@@ -128,16 +128,16 @@ class MainActivity : Activity() {
                     val dataset = item.optString("dataset", "نامشخص")
                     val datasetCredits = item.optInt("credits", 0)
                     if (datasetCredits > 0) {
-                        breakdown.append("\\n").append(dataset).append(": ").append(datasetCredits).append(" اعتبار")
+                        breakdown.append("\n").append(dataset).append(": ").append(datasetCredits).append(" اعتبار")
                     }
                 }
                 runOnUiThread {
                     creditsButton.isEnabled = true
                     creditsStatus.text = "اعتبار باقی‌مانده FundAI: $credits" +
-                        (if (usageStatus == "ok" && spent >= 0) "\\nاعتبار مصرف‌شده امروز: $spent" else "\\nگزارش مصرف اعتباری امروز در دسترس نیست") +
-                        (if (calls >= 0) "\\nتعداد درخواست امروز: $calls" else "") +
+                        (if (usageStatus == "ok" && spent >= 0) "\nاعتبار مصرف‌شده امروز: $spent" else "\nگزارش مصرف اعتباری امروز در دسترس نیست") +
+                        (if (calls >= 0) "\nتعداد درخواست امروز: $calls" else "") +
                         breakdown.toString() +
-                        (if (credits <= 10) "\\nهشدار: اعتبار کم است؛ اسکن کامل بازار را اجرا نکن." else "")
+                        (if (credits <= 10) "\nهشدار: اعتبار کم است؛ اسکن کامل بازار را اجرا نکن." else "")
                 }
             } catch (e: Exception) {
                 runOnUiThread {
