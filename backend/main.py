@@ -3130,6 +3130,9 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
         company = next((x for x in catalog if x.get("symbol") == symbol and not x.get("fund_type")), None)
         if not company:
             raise HTTPException(status_code=404, detail="نماد در فهرست شرکت‌های FundAI پیدا نشد")
+        dataset_catalog = _fundai_dataset_catalog(api_key)
+        required_datasets = ["ratios", "statements_ttm", "sales_raw", "prices", "technical"]
+        unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
         estimate = _fundamental_cost_estimate(api_key)
         total = sum(estimate.values())
         account_response = requests.get(
@@ -3149,7 +3152,8 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
             "estimated_credits": total,
             "cost_breakdown": estimate,
             "credits_remaining": account.get("credits"),
-            "can_run": number(account.get("credits")) >= total,
+            "unavailable_datasets": unavailable_datasets,
+            "can_run": number(account.get("credits")) >= total and not unavailable_datasets,
             "cache_policy": "نسبت‌ها ۲۰ روز، صورت‌های مالی TTM سه ماه، فروش ماهانه ۳۰ روز، قیمت و تکنیکال یک روز کش می‌شوند؛ داده کش‌شده دوباره هزینه ندارد.",
             "warning": "تحلیل عمیق دستی است و فقط پس از تأیید شما درخواست‌های پولی اجرا می‌شوند."
         }
@@ -3180,6 +3184,11 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
         company = next((x for x in catalog if x.get("symbol") == symbol and not x.get("fund_type")), None)
         if not company:
             raise HTTPException(status_code=404, detail="نماد در فهرست شرکت‌های FundAI پیدا نشد")
+        dataset_catalog = _fundai_dataset_catalog(api_key)
+        required_datasets = ["ratios", "statements_ttm", "sales_raw", "prices", "technical"]
+        unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
+        if unavailable_datasets:
+            raise HTTPException(status_code=403, detail="دسترسی حساب به این داده‌ها کامل نیست: " + ", ".join(unavailable_datasets) + "؛ هیچ درخواست پولی اجرا نشد.")
         estimate = _fundamental_cost_estimate(api_key)
         estimated_total = sum(estimate.values())
         if estimated_total > max_credits:
