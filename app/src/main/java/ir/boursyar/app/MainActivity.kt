@@ -344,6 +344,13 @@ class MainActivity : Activity() {
                             "\nامتیاز: " + r.optInt("score") + "/15" +
                             "\nوضعیت: " + signalStatus + "\n\n" + reasonText
                         )
+                        if (!oldWarning && r.optString("signal_type") == "buy") {
+                            val analyze = Button(this).apply {
+                                text = "تحلیل بنیادی قبل از خرید"
+                                setOnClickListener { requestFundamentalEstimate(token, r.optString("symbol")) }
+                            }
+                            content.addView(analyze)
+                        }
                     }
                 }
 
