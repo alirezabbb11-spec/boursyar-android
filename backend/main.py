@@ -2771,6 +2771,55 @@ def _portfolio_headers():
     }
 
 
+def _portfolio_monitor_preflight(api_key, slugs, market_day):
+    """Check the total uncached monitoring cost before issuing any paid symbol requests."""
+    unique_slugs = sorted(set(slug for slug in slugs if slug))
+    uncached_slugs = []
+    for slug in unique_slugs:
+        cache_key = f"boursyar_portfolio_monitor_{market_day}_{slug}"
+        try:
+            cached = get_supabase_cache(cache_key, ttl=3 * 86400) is not None
+        except Exception:
+            cached = False
+        if not cached:
+            uncached_slugs.append(slug)
+
+    if not uncached_slugs:
+        return {"status": "ok", "estimated_credits": 0, "credits_remaining": None, "uncached_symbols": []}
+
+    dataset_catalog = _fundai_dataset_catalog(api_key)
+    per_symbol_cost = 0
+    for dataset in ("prices", "technical"):
+        item = dataset_catalog.get(dataset)
+        if not item or item.get("available") is False:
+            return {"status": "unavailable", "detail": f"دسترسی داده {dataset} برای پایش سبد فعال نیست؛ هیچ درخواست پولی ارسال نشد."}
+        unit_cost = number(item.get("cost"))
+        per_rows = max(1, int(number(item.get("per_rows")) or 1))
+        per_symbol_cost += int(math.ceil(1 / per_rows) * unit_cost)
+
+    estimated = per_symbol_cost * len(uncached_slugs)
+    account_response = requests.get(
+        "https://fundai.ir/api/data/v1/me/",
+        headers={"Authorization": f"Bearer {api_key}"},
+        timeout=15
+    )
+    account_response.raise_for_status()
+    balance = number(((account_response.json() or {}).get("data") or {}).get("credits"))
+    if balance < estimated:
+        return {
+            "status": "insufficient_credits",
+            "estimated_credits": estimated,
+            "credits_remaining": int(balance),
+            "uncached_symbols": uncached_slugs,
+            "detail": f"اعتبار کافی برای پایش کامل سبد وجود ندارد؛ برآورد {estimated} و موجودی {int(balance)} اعتبار است. برای جلوگیری از پایش ناقص، هیچ درخواست پولی ارسال نشد."
+        }
+    return {
+        "status": "ok",
+        "estimated_credits": estimated,
+        "credits_remaining": int(balance),
+        "uncached_symbols": uncached_slugs
+    }
+
 def _monitor_open_portfolio_positions(positions):
     """Check only held symbols, at most once per Tehran trading day."""
     open_positions = [p for p in positions if p.get("status") == "open"]
@@ -2805,6 +2854,19 @@ def _monitor_open_portfolio_positions(positions):
         return positions, {"status": "error", "detail": "دریافت فهرست نمادها ناموفق بود."}
 
     market_day = now_tehran.date().isoformat()
+    monitor_slugs = [
+        slugs.get(str(position.get("symbol", "")).strip())
+        for position in open_positions
+    ]
+    preflight = _portfolio_monitor_preflight(api_key, monitor_slugs, market_day)
+    if preflight.get("status") != "ok":
+        return positions, {
+            "status": preflight.get("status", "error"),
+            "checked_symbols": 0,
+            "estimated_credits": preflight.get("estimated_credits"),
+            "credits_remaining": preflight.get("credits_remaining"),
+            "detail": preflight.get("detail", "پیش‌بررسی اعتبار پایش سبد ناموفق بود؛ هیچ درخواست پولی ارسال نشد.")
+        }
     headers = {"Authorization": f"Bearer {api_key}"}
     symbol_data = {}
     errors = []
