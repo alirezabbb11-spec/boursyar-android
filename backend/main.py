@@ -3034,6 +3034,31 @@ def _fundamental_cost_estimate(api_key):
     }
 
 
+def _fundamental_cost_estimate_for_company(api_key, slug):
+    """Estimate only uncached FundAI requests; cached datasets cost zero credits."""
+    base_costs = _fundamental_cost_estimate(api_key)
+    cache_specs = {
+        "ratios": (f"fundamental_v1_{slug}_ratios", 20 * 86400),
+        "statements_ttm": (f"fundamental_v1_{slug}_ttm", 90 * 86400),
+        "sales_raw": (f"fundamental_v1_{slug}_sales3", 30 * 86400),
+        "prices": (f"fundamental_v1_{slug}_prices20", 86400),
+        "technical": (f"fundamental_v1_{slug}_technical", 86400),
+    }
+    cached_datasets = []
+    adjusted_costs = {}
+    for dataset, (cache_key, ttl) in cache_specs.items():
+        try:
+            is_cached = get_supabase_cache(cache_key, ttl=ttl) is not None
+        except Exception:
+            # Fail closed for budgeting: if cache state cannot be verified,
+            # assume the request may cost the full uncached amount.
+            is_cached = False
+        if is_cached:
+            cached_datasets.append(dataset)
+        adjusted_costs[dataset] = 0 if is_cached else base_costs.get(dataset, 0)
+    return adjusted_costs, cached_datasets
+
+
 def _fundamental_fetch_cached(cache_key, url, api_key, params, ttl):
     def fetch():
         response = requests.get(
@@ -3076,7 +3101,7 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
         dataset_catalog = _fundai_dataset_catalog(api_key)
         required_datasets = ["ratios", "statements_ttm", "sales_raw", "prices", "technical"]
         unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
-        estimate = _fundamental_cost_estimate(api_key)
+        estimate, cached_datasets = _fundamental_cost_estimate_for_company(api_key, company.get("slug"))
         total = sum(estimate.values())
         account_response = requests.get(
             "https://fundai.ir/api/data/v1/me/",
@@ -3094,6 +3119,7 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
             "industry_slug": industry.get("slug"),
             "estimated_credits": total,
             "cost_breakdown": estimate,
+            "cached_datasets": cached_datasets,
             "credits_remaining": account.get("credits"),
             "unavailable_datasets": unavailable_datasets,
             "can_run": number(account.get("credits")) >= total and not unavailable_datasets,
@@ -3132,7 +3158,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
         unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
         if unavailable_datasets:
             raise HTTPException(status_code=403, detail="دسترسی حساب به این داده‌ها کامل نیست: " + ", ".join(unavailable_datasets) + "؛ هیچ درخواست پولی اجرا نشد.")
-        estimate = _fundamental_cost_estimate(api_key)
+        estimate, cached_datasets = _fundamental_cost_estimate_for_company(api_key, company.get("slug"))
         estimated_total = sum(estimate.values())
         if estimated_total > max_credits:
             raise HTTPException(status_code=409, detail=f"برآورد هزینه {estimated_total} اعتبار است و از سقف تأییدشده شما بیشتر است؛ هیچ داده پولی دریافت نشد.")
@@ -3304,6 +3330,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             },
             "cache": {"ratios": ratios_cached, "ttm": ttm_cached, "sales": sales_cached, "prices": prices_cached, "technical": technical_cached},
             "credits_estimated": estimated_total,
+            "cached_datasets": cached_datasets,
             "credits_charged": charged,
             "credits_remaining": remaining_headers[-1] if remaining_headers else None,
             "note": "این ارزیابی غربال اولیه است، نه پیش‌بینی قیمت. فهرست هم‌صنعتی‌ها برای مقایسه معرفی شده؛ رتبه‌بندی هم‌صنعتی در این نسخه انجام نمی‌شود. آستانه‌های امتیازدهی عمومی‌اند و باید با صنعت تطبیق داده شوند."
