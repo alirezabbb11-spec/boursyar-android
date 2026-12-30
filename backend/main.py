@@ -3388,20 +3388,14 @@ async def remove_portfolio_position(request: Request, authorization: str = Heade
         raise HTTPException(status_code=400, detail="شناسه موقعیت معتبر نیست")
     base, headers = _portfolio_headers()
     try:
-        response = requests.patch(
+        response = requests.delete(
             f"{base}/rest/v1/portfolio_positions",
-            headers={**headers, "Prefer": "return=representation"},
+            headers=headers,
             params={"id": f"eq.{position_id}", "status": "eq.open"},
-            json={"status": "removed"},
             timeout=20
         )
         response.raise_for_status()
-        rows = response.json()
-        if not rows:
-            raise HTTPException(status_code=404, detail="موقعیت باز پیدا نشد یا قبلاً حذف شده است")
-        return {"status": "ok", "position": rows[0], "detail": "نماد از پایش فعال خارج شد؛ فروش ثبت نشد."}
-    except HTTPException:
-        raise
+        return {"status": "ok", "detail": "نماد از سبد پایش حذف شد و دیگر پایش نمی‌شود."}
     except requests.RequestException:
         raise HTTPException(status_code=502, detail="حذف نماد از پایش ناموفق بود")
 
