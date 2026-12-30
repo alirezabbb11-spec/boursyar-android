@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private var entryStatusText: TextView? = null
     private var entryGeneralStatus: String = "در حال آماده‌سازی پایش زنده"
     private val entrySymbolMessages = linkedMapOf<String, String>()
+    private val entryExpiredSymbols = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -343,8 +344,28 @@ class MainActivity : Activity() {
                     addCard("سیگنالی یافت نشد", "در آخرین بررسی، سیگنال معتبری ذخیره نشده است.")
                 } else {
                     renderSignalSection("سیگنال‌های امروز", todaySignals)
-                    renderSignalSection("سیگنال‌های روزهای قبل — نیازمند بازبینی", oldPendingSignals, true)
-                    renderSignalSection("سوابق تکمیل‌شده یا غیرفعال", archivedSignals)
+                    val oldCount = oldPendingSignals.size + archivedSignals.size
+                    if (oldCount > 0) {
+                        val oldContainer = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            visibility = android.view.View.GONE
+                        }
+                        val oldToggle = Button(this).apply {
+                            text = "سهم‌های قدیمی‌تر ($oldCount)  ▼"
+                            setOnClickListener {
+                                val expand = oldContainer.visibility != android.view.View.VISIBLE
+                                oldContainer.visibility = if (expand) android.view.View.VISIBLE else android.view.View.GONE
+                                text = "سهم‌های قدیمی‌تر ($oldCount)  " + if (expand) "▲" else "▼"
+                            }
+                        }
+                        content.addView(oldToggle)
+                        content.addView(oldContainer)
+                        val mainContent = content
+                        content = oldContainer
+                        renderSignalSection("سیگنال‌های روزهای قبل — نیازمند بازبینی", oldPendingSignals, true)
+                        renderSignalSection("سوابق تکمیل‌شده یا غیرفعال", archivedSignals)
+                        content = mainContent
+                    }
                     if (todaySignals.isEmpty()) {
                         addCard("بدون سیگنال جدید امروز", "هیچ سیگنالی با تاریخ امروز ثبت نشده است؛ موارد قدیمی پیشنهاد ورود امروز نیستند.")
                     }
@@ -414,6 +435,7 @@ class MainActivity : Activity() {
 
     private fun startEntryMonitor(candidates: List<Pair<String, Long>>) {
         entrySymbolMessages.clear()
+        entryExpiredSymbols.clear()
         candidates.forEach { entrySymbolMessages[it.first] = "${it.first}: در انتظار اولین داده زنده..." }
         entryGeneralStatus = "در حال اتصال امن به داده عرضه و تقاضا..."
         val token = readToken()
@@ -588,7 +610,11 @@ class MainActivity : Activity() {
                     val ratio = if (askValue > 0) bidValue / askValue else if (bidValue > 0) 99.0 else 0.0
                     when {
                         bestAsk <= 0 -> "$symbol: قیمت بهترین فروشنده معتبر نیست؛ ورود تأیید نشد."
-                        premium > 1.0 -> "$symbol: صف باز شده، اما بهترین فروشنده " + bestAsk.toLong() + " ریال است؛ " + String.format(java.util.Locale.US, "%.2f", premium) + "٪ بالاتر از قیمت سیگنال. فعلاً صبر."
+                        symbol in entryExpiredSymbols -> "$symbol: محدوده ورود سیگنال قبلی از دست رفته است؛ حتی اگر قیمت دوباره پایین بیاید، این سیگنال برای ورود معتبر نمی‌شود. ورود نکن؛ باید سیگنال تازه و ارزیابی جدید صادر شود."
+                        premium > 1.0 -> {
+                            entryExpiredSymbols.add(symbol)
+                            "$symbol: قیمت بهترین فروشنده " + bestAsk.toLong() + " ریال و " + String.format(java.util.Locale.US, "%.2f", premium) + "٪ بالاتر از قیمت سیگنال است؛ فرصت ورود مناسب از دست رفته و سیگنال قبلی منقضی شد. ورود دیرهنگام نکن؛ نیاز به سیگنال تازه است."
+                        }
                         ratio < 1.0 -> "$symbol: صف باز شده، اما ارزش سفارش‌های خرید هنوز از فروش کمتر است؛ ورود تأیید نشد."
                         else -> "$symbol: شرایط اولیه ورود برقرار است. بهترین عرضه " +
                             bestAsk.toLong() + " ریال، فاصله از قیمت سیگنال " +
