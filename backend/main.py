@@ -9,7 +9,7 @@ import hmac
 import hashlib
 import requests
 from fastapi import FastAPI, HTTPException, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 
 app = FastAPI(title="Boursyar API")
@@ -25,6 +25,7 @@ async def restrict_public_api(request: Request, call_next):
         "/signals",
         "/pair",
         "/scan-on-open",
+        "/entry-stream",
         "/portfolio",
         "/portfolio/history",
         "/portfolio/close",
@@ -2103,6 +2104,118 @@ async def pair_app(request: Request):
         raise HTTPException(status_code=500, detail="تنظیم امنیتی سرور ناقص است")
     expiry = int(time.time()) + 31536000
     return {"status": "ok", "access_token": _make_app_token(expiry), "expires_at": expiry}
+
+
+
+@app.get("/entry-stream")
+def entry_stream(symbols: str = "", authorization: str = Header(default="")):
+    """Proxy FundAI's live order-book stream for today's locked buy candidates only."""
+    if not _valid_app_token(authorization):
+        raise HTTPException(status_code=401, detail="دسترسی غیرمجاز")
+
+    requested = list(dict.fromkeys(x.strip() for x in symbols.split(",") if x.strip()))
+    if not requested or len(requested) > 5:
+        raise HTTPException(status_code=400, detail="برای پایش زنده، ۱ تا ۵ نماد لازم است.")
+
+    supabase_url = os.getenv("SUPABASE_URL", "").strip()
+    secret_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    api_key = os.getenv("FUNDAI_API_KEY", "").strip()
+    if not supabase_url or not secret_key or not api_key:
+        raise HTTPException(status_code=500, detail="تنظیمات اتصال سرور ناقص است.")
+
+    today = datetime.now(ZoneInfo("Asia/Tehran")).date().isoformat()
+    try:
+        signal_response = requests.get(
+            f"{supabase_url}/rest/v1/signals",
+            headers={
+                "apikey": secret_key,
+                "Authorization": f"Bearer {secret_key}",
+                "Accept": "application/json"
+            },
+            params={
+                "select": "symbol,signal_type,signal_date,reason,status",
+                "signal_date": f"eq.{today}",
+                "signal_type": "eq.buy",
+                "status": "eq.pending",
+                "limit": 10
+            },
+            timeout=15
+        )
+        signal_response.raise_for_status()
+        signal_rows = signal_response.json()
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"دریافت سیگنال‌های امروز ناموفق بود: {str(e)}")
+
+    allowed = set()
+    for row in signal_rows:
+        reasons = row.get("reason") or []
+        if isinstance(reasons, str):
+            reasons = [reasons]
+        if any("صف خرید قفل است" in str(reason) for reason in reasons):
+            allowed.add(str(row.get("symbol", "")).strip())
+
+    if any(symbol not in allowed for symbol in requested):
+        raise HTTPException(status_code=400, detail="فقط نمادهای خرید امروز که در انتظار باز شدن صف هستند قابل پایش‌اند.")
+
+    # FundAI charges 0.2 credit per symbol per trading day (1 credit for 1–5).
+    # Check the free balance endpoint before opening a stream that may be charged at market open.
+    credit_check = check_fundai_credits()
+    if credit_check.get("status") != "ok":
+        raise HTTPException(status_code=503, detail="بررسی موجودی اعتبار ناموفق بود؛ پایش زنده باز نشد.")
+    minimum_credits = math.ceil(len(requested) / 5)
+    available_credits = int(credit_check.get("credits", 0) or 0)
+    if available_credits < minimum_credits:
+        raise HTTPException(
+            status_code=402,
+            detail=f"برای پایش زنده این نمادها حداقل {minimum_credits} اعتبار لازم است؛ موجودی فعلی {available_credits} است."
+        )
+
+    try:
+        upstream = requests.get(
+            "https://fundai.ir/api/data/v1/stream/depth/",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Accept": "text/event-stream",
+                "Cache-Control": "no-cache"
+            },
+            params={"symbols": ",".join(requested)},
+            stream=True,
+            timeout=(15, None)
+        )
+        if upstream.status_code >= 400:
+            try:
+                detail = upstream.json().get("detail", upstream.text)
+            except Exception:
+                detail = upstream.text
+            upstream.close()
+            raise HTTPException(status_code=upstream.status_code, detail=str(detail))
+    except HTTPException:
+        raise
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"اتصال به جریان زنده FundAI برقرار نشد: {str(e)}")
+
+    def forward_events():
+        try:
+            for line in upstream.iter_lines(decode_unicode=True, chunk_size=1):
+                if line is None:
+                    continue
+                if isinstance(line, bytes):
+                    line = line.decode("utf-8", errors="replace")
+                yield line + "\n"
+        except requests.RequestException:
+            yield 'event: error\ndata: {"detail":"اتصال جریان زنده قطع شد"}\n\n'
+        finally:
+            upstream.close()
+
+    return StreamingResponse(
+        forward_events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive"
+        }
+    )
 
 
 @app.post("/scan-on-open")
