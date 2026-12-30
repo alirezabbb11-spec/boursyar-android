@@ -2150,13 +2150,11 @@ def entry_stream(symbols: str = "", authorization: str = Header(default="")):
     except requests.RequestException as e:
         raise HTTPException(status_code=502, detail=f"دریافت سیگنال‌های امروز ناموفق بود: {str(e)}")
 
-    allowed = set()
-    for row in signal_rows:
-        reasons = row.get("reason") or []
-        if isinstance(reasons, str):
-            reasons = [reasons]
-        if any("صف خرید قفل است" in str(reason) for reason in reasons):
-            allowed.add(str(row.get("symbol", "")).strip())
+    allowed = {
+        str(row.get("symbol", "")).strip()
+        for row in signal_rows
+        if str(row.get("symbol", "")).strip()
+    }
 
     if any(symbol not in allowed for symbol in requested):
         raise HTTPException(status_code=400, detail="فقط نمادهای خرید امروز که در انتظار باز شدن صف هستند قابل پایش‌اند.")
