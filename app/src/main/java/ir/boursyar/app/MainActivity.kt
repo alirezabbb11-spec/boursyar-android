@@ -766,7 +766,16 @@ class MainActivity : Activity() {
                                 val marketAge = row.optInt("market_age_days", -1)
                                 if (marketAge >= 0) details += "\nقدمت داده: $marketAge روز"
                                 val exitReference = row.optDouble("exit_reference_price_rial", 0.0)
-                                if (exitReference > 0) details += "\nقیمت مرجع حد ثبت‌شده: ${exitReference.toLong()} ریال"
+                                if (exitReference > 0) {
+                                    val source = row.optString("exit_reference_source")
+                                    val label = when (source) {
+                                        "atr_2x" -> "حد محافظتی پویا بر پایه ۲ برابر ATR"
+                                        "user_stop" -> "حد ضرر ثبت‌شده"
+                                        "user_target" -> "هدف قیمت ثبت‌شده"
+                                        else -> "قیمت مرجع خروج"
+                                    }
+                                    details += "\n$label: ${exitReference.toLong()} ریال"
+                                }
                             } else {
                                 details += "\nوضعیت پایش: " + row.optString("monitor_status", "در انتظار بررسی")
                             }
