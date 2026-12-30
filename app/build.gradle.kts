@@ -8,6 +8,10 @@ val releaseStorePassword = System.getenv("BOURSYAR_RELEASE_STORE_PASSWORD") ?: "
 val releaseKeyAlias = System.getenv("BOURSYAR_RELEASE_KEY_ALIAS") ?: ""
 val releaseKeyPassword = System.getenv("BOURSYAR_RELEASE_KEY_PASSWORD") ?: ""
 
+dependencies {
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
+}
+
 android {
     namespace = "ir.boursyar.app"
     compileSdk = 35
@@ -16,8 +20,8 @@ android {
         applicationId = "ir.boursyar.app.v3"
         minSdk = 23
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.1.0"
+        versionCode = 11
+        versionName = "1.1.1"
     }
 
     signingConfigs {

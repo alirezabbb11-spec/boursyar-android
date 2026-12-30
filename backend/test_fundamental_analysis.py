@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from main import _fundamental_cost_estimate
+from main import _fundamental_cost_estimate, _fundamental_cost_estimate_for_company, _fundamental_assessment
 
 
 class FakeResponse:
@@ -43,6 +43,31 @@ class FundamentalCostEstimateTests(unittest.TestCase):
         })
         result = _fundamental_cost_estimate("test-key")
         self.assertEqual(result["ratios"], 20)
+
+    @patch("main.get_supabase_cache")
+    @patch("main._fundamental_cost_estimate")
+    def test_cached_datasets_are_zero_cost_in_preflight(self, mocked_cost, mocked_cache):
+        mocked_cost.return_value = {"ratios": 20, "statements_ttm": 20, "sales_raw": 45, "prices": 2, "technical": 1}
+        mocked_cache.side_effect = lambda key, ttl: {"cached": True} if key.endswith("_ratios") or key.endswith("_technical") else None
+        result, cached = _fundamental_cost_estimate_for_company("test-key", "foulad")
+        self.assertEqual(result, {"ratios": 0, "statements_ttm": 20, "sales_raw": 45, "prices": 2, "technical": 0})
+        self.assertEqual(set(cached), {"ratios", "technical"})
+
+    @patch("main.get_supabase_cache", side_effect=RuntimeError("cache unavailable"))
+    @patch("main._fundamental_cost_estimate")
+    def test_cache_lookup_failure_uses_conservative_full_cost(self, mocked_cost, mocked_cache):
+        mocked_cost.return_value = {"ratios": 20, "statements_ttm": 20, "sales_raw": 45, "prices": 2, "technical": 1}
+        result, cached = _fundamental_cost_estimate_for_company("test-key", "foulad")
+        self.assertEqual(sum(result.values()), 88)
+        self.assertEqual(cached, [])
+
+    def test_sparse_fundamental_data_never_gets_a_strong_label(self):
+        self.assertEqual(_fundamental_assessment(3, 3), "داده بنیادی ناکافی برای نتیجه‌گیری")
+        self.assertEqual(_fundamental_assessment(0, 2), "داده بنیادی ناکافی برای نتیجه‌گیری")
+
+    def test_sufficient_fundamental_data_uses_score_ratio(self):
+        self.assertEqual(_fundamental_assessment(5, 6), "قوی‌تر از نظر داده‌های موجود")
+        self.assertEqual(_fundamental_assessment(2, 6), "دارای ریسک بنیادی قابل توجه")
 
 
 if __name__ == "__main__":

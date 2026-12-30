@@ -2771,6 +2771,55 @@ def _portfolio_headers():
     }
 
 
+def _portfolio_monitor_preflight(api_key, slugs, market_day):
+    """Check the total uncached monitoring cost before issuing any paid symbol requests."""
+    unique_slugs = sorted(set(slug for slug in slugs if slug))
+    uncached_slugs = []
+    for slug in unique_slugs:
+        cache_key = f"boursyar_portfolio_monitor_{market_day}_{slug}"
+        try:
+            cached = get_supabase_cache(cache_key, ttl=3 * 86400) is not None
+        except Exception:
+            cached = False
+        if not cached:
+            uncached_slugs.append(slug)
+
+    if not uncached_slugs:
+        return {"status": "ok", "estimated_credits": 0, "credits_remaining": None, "uncached_symbols": []}
+
+    dataset_catalog = _fundai_dataset_catalog(api_key)
+    per_symbol_cost = 0
+    for dataset in ("prices", "technical"):
+        item = dataset_catalog.get(dataset)
+        if not item or item.get("available") is False:
+            return {"status": "unavailable", "detail": f"دسترسی داده {dataset} برای پایش سبد فعال نیست؛ هیچ درخواست پولی ارسال نشد."}
+        unit_cost = number(item.get("cost"))
+        per_rows = max(1, int(number(item.get("per_rows")) or 1))
+        per_symbol_cost += int(math.ceil(1 / per_rows) * unit_cost)
+
+    estimated = per_symbol_cost * len(uncached_slugs)
+    account_response = requests.get(
+        "https://fundai.ir/api/data/v1/me/",
+        headers={"Authorization": f"Bearer {api_key}"},
+        timeout=15
+    )
+    account_response.raise_for_status()
+    balance = number(((account_response.json() or {}).get("data") or {}).get("credits"))
+    if balance < estimated:
+        return {
+            "status": "insufficient_credits",
+            "estimated_credits": estimated,
+            "credits_remaining": int(balance),
+            "uncached_symbols": uncached_slugs,
+            "detail": f"اعتبار کافی برای پایش کامل سبد وجود ندارد؛ برآورد {estimated} و موجودی {int(balance)} اعتبار است. برای جلوگیری از پایش ناقص، هیچ درخواست پولی ارسال نشد."
+        }
+    return {
+        "status": "ok",
+        "estimated_credits": estimated,
+        "credits_remaining": int(balance),
+        "uncached_symbols": uncached_slugs
+    }
+
 def _monitor_open_portfolio_positions(positions):
     """Check only held symbols, at most once per Tehran trading day."""
     open_positions = [p for p in positions if p.get("status") == "open"]
@@ -2805,6 +2854,19 @@ def _monitor_open_portfolio_positions(positions):
         return positions, {"status": "error", "detail": "دریافت فهرست نمادها ناموفق بود."}
 
     market_day = now_tehran.date().isoformat()
+    monitor_slugs = [
+        slugs.get(str(position.get("symbol", "")).strip())
+        for position in open_positions
+    ]
+    preflight = _portfolio_monitor_preflight(api_key, monitor_slugs, market_day)
+    if preflight.get("status") != "ok":
+        return positions, {
+            "status": preflight.get("status", "error"),
+            "checked_symbols": 0,
+            "estimated_credits": preflight.get("estimated_credits"),
+            "credits_remaining": preflight.get("credits_remaining"),
+            "detail": preflight.get("detail", "پیش‌بررسی اعتبار پایش سبد ناموفق بود؛ هیچ درخواست پولی ارسال نشد.")
+        }
     headers = {"Authorization": f"Bearer {api_key}"}
     symbol_data = {}
     errors = []
@@ -3034,6 +3096,31 @@ def _fundamental_cost_estimate(api_key):
     }
 
 
+def _fundamental_cost_estimate_for_company(api_key, slug):
+    """Estimate only uncached FundAI requests; cached datasets cost zero credits."""
+    base_costs = _fundamental_cost_estimate(api_key)
+    cache_specs = {
+        "ratios": (f"fundamental_v1_{slug}_ratios", 20 * 86400),
+        "statements_ttm": (f"fundamental_v1_{slug}_ttm", 90 * 86400),
+        "sales_raw": (f"fundamental_v1_{slug}_sales3", 30 * 86400),
+        "prices": (f"fundamental_v1_{slug}_prices20", 86400),
+        "technical": (f"fundamental_v1_{slug}_technical", 86400),
+    }
+    cached_datasets = []
+    adjusted_costs = {}
+    for dataset, (cache_key, ttl) in cache_specs.items():
+        try:
+            is_cached = get_supabase_cache(cache_key, ttl=ttl) is not None
+        except Exception:
+            # Fail closed for budgeting: if cache state cannot be verified,
+            # assume the request may cost the full uncached amount.
+            is_cached = False
+        if is_cached:
+            cached_datasets.append(dataset)
+        adjusted_costs[dataset] = 0 if is_cached else base_costs.get(dataset, 0)
+    return adjusted_costs, cached_datasets
+
+
 def _fundamental_fetch_cached(cache_key, url, api_key, params, ttl):
     def fetch():
         response = requests.get(
@@ -3051,6 +3138,18 @@ def _fundamental_fetch_cached(cache_key, url, api_key, params, ttl):
         }
     result, cached = get_cached_data(cache_key, fetch, ttl=ttl)
     return result, cached
+
+
+def _fundamental_assessment(score, scored):
+    """Avoid strong labels when the available fundamental evidence is sparse."""
+    if scored < 4:
+        return "داده بنیادی ناکافی برای نتیجه‌گیری"
+    ratio = score / scored
+    if ratio >= 0.7:
+        return "قوی‌تر از نظر داده‌های موجود"
+    if ratio >= 0.4:
+        return "ترکیبی و نیازمند احتیاط"
+    return "دارای ریسک بنیادی قابل توجه"
 
 
 def _fundamental_number(row, key):
@@ -3076,7 +3175,8 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
         dataset_catalog = _fundai_dataset_catalog(api_key)
         required_datasets = ["ratios", "statements_ttm", "sales_raw", "prices", "technical"]
         unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
-        estimate = _fundamental_cost_estimate(api_key)
+        estimate, cached_datasets = _fundamental_cost_estimate_for_company(api_key, company.get("slug"))
+        unavailable_datasets = [key for key in unavailable_datasets if key not in cached_datasets]
         total = sum(estimate.values())
         account_response = requests.get(
             "https://fundai.ir/api/data/v1/me/",
@@ -3085,6 +3185,9 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
         )
         account_response.raise_for_status()
         account = (account_response.json() or {}).get("data") or {}
+        if scored < 4:
+            warnings.append("تعداد شاخص‌های بنیادی معتبر برای نتیجه‌گیری کافی نیست؛ این گزارش را فقط غربال اولیه بدان.")
+
         industry = company.get("industry") or {}
         return {
             "status": "ok",
@@ -3094,6 +3197,7 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
             "industry_slug": industry.get("slug"),
             "estimated_credits": total,
             "cost_breakdown": estimate,
+            "cached_datasets": cached_datasets,
             "credits_remaining": account.get("credits"),
             "unavailable_datasets": unavailable_datasets,
             "can_run": number(account.get("credits")) >= total and not unavailable_datasets,
@@ -3114,7 +3218,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
         body = await request.json()
         symbol = str(body.get("symbol") or "").strip()
         max_credits = int(body.get("max_credits") or 0)
-        if not symbol or len(symbol) > 40 or max_credits <= 0:
+        if not symbol or len(symbol) > 40 or max_credits < 0:
             raise ValueError("ورودی نامعتبر")
     except Exception:
         raise HTTPException(status_code=400, detail="نماد یا سقف اعتبار تأییدشده معتبر نیست")
@@ -3132,7 +3236,8 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
         unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
         if unavailable_datasets:
             raise HTTPException(status_code=403, detail="دسترسی حساب به این داده‌ها کامل نیست: " + ", ".join(unavailable_datasets) + "؛ هیچ درخواست پولی اجرا نشد.")
-        estimate = _fundamental_cost_estimate(api_key)
+        estimate, cached_datasets = _fundamental_cost_estimate_for_company(api_key, company.get("slug"))
+        unavailable_datasets = [key for key in unavailable_datasets if key not in cached_datasets]
         estimated_total = sum(estimate.values())
         if estimated_total > max_credits:
             raise HTTPException(status_code=409, detail=f"برآورد هزینه {estimated_total} اعتبار است و از سقف تأییدشده شما بیشتر است؛ هیچ داده پولی دریافت نشد.")
@@ -3293,7 +3398,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             "financial_statement_highlights": financial_highlights,
             "fundamental_score": score,
             "fundamental_score_max": scored,
-            "assessment": "مطلوب بررسی بیشتر" if scored == 0 else ("قوی‌تر از نظر داده‌های موجود" if score / scored >= 0.7 else ("ترکیبی و نیازمند احتیاط" if score / scored >= 0.4 else "دارای ریسک بنیادی قابل توجه")),
+            "assessment": _fundamental_assessment(score, scored),
             "positive_factors": reasons,
             "risk_flags": warnings,
             "data_dates": {
@@ -3304,6 +3409,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             },
             "cache": {"ratios": ratios_cached, "ttm": ttm_cached, "sales": sales_cached, "prices": prices_cached, "technical": technical_cached},
             "credits_estimated": estimated_total,
+            "cached_datasets": cached_datasets,
             "credits_charged": charged,
             "credits_remaining": remaining_headers[-1] if remaining_headers else None,
             "note": "این ارزیابی غربال اولیه است، نه پیش‌بینی قیمت. فهرست هم‌صنعتی‌ها برای مقایسه معرفی شده؛ رتبه‌بندی هم‌صنعتی در این نسخه انجام نمی‌شود. آستانه‌های امتیازدهی عمومی‌اند و باید با صنعت تطبیق داده شوند."
