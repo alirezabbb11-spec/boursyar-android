@@ -85,6 +85,7 @@ class MainActivity : Activity() {
         if (readToken().isNullOrBlank()) askPairingCode() else {
             status.text = "اتصال امن برقرار است. برای بررسی بازار، دکمه اسکن دستی را بزن."
             loadCredits(force = false)
+            loadSavedSignals()
         }
     }
 
@@ -158,6 +159,17 @@ class MainActivity : Activity() {
                     creditsStatus.text = "دریافت موجودی اعتبار ناموفق بود؛ موجودی قبلی تغییر نکرد."
                 }
             }
+        }
+    }
+
+    // Load stored signals on app launch without calling FundAI or starting a market scan.
+    private fun loadSavedSignals() {
+        val token = readToken()
+        if (token.isNullOrBlank()) return
+        status.text = "در حال دریافت سیگنال‌های ذخیره‌شده..."
+        refresh.isEnabled = false
+        thread {
+            loadSignals(token, "saved_only", "", JSONObject())
         }
     }
 
