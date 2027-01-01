@@ -3267,8 +3267,6 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
         )
         account_response.raise_for_status()
         account = (account_response.json() or {}).get("data") or {}
-        if scored < 4:
-            warnings.append("تعداد شاخص‌های بنیادی معتبر برای نتیجه‌گیری کافی نیست؛ این گزارش را فقط غربال اولیه بدان.")
 
         industry = company.get("industry") or {}
         return {
