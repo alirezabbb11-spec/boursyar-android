@@ -72,3 +72,39 @@ class FundamentalCostEstimateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FundamentalQualityTests(unittest.TestCase):
+    def test_cached_unavailable_dataset_does_not_block_analysis(self):
+        from main import _fundamental_missing_uncached_datasets
+        catalog = {"prices": {"available": True}}
+        required = ["ratios", "prices"]
+        self.assertEqual(
+            _fundamental_missing_uncached_datasets(catalog, required, ["ratios"]),
+            []
+        )
+
+    def test_unavailable_uncached_dataset_blocks_analysis(self):
+        from main import _fundamental_missing_uncached_datasets
+        catalog = {"prices": {"available": True}}
+        required = ["ratios", "prices"]
+        self.assertEqual(
+            _fundamental_missing_uncached_datasets(catalog, required, []),
+            ["ratios"]
+        )
+
+    def test_financial_industry_excludes_generic_debt_equity_scoring(self):
+        from main import _fundamental_industry_profile
+        profile = _fundamental_industry_profile("بانک")
+        self.assertEqual(profile["profile"], "financial")
+        self.assertIn("debt_to_equity", profile["excluded_metrics"])
+
+    def test_technical_assessment_is_descriptive_not_trade_signal(self):
+        from main import _fundamental_technical_assessment
+        result = _fundamental_technical_assessment({
+            "rsi_14": 75, "macd_histogram_rial": 2, "adx_14": 30,
+            "latest_close_price_rial": 110, "sma_20_rial": 100, "ema_20_rial": 105
+        })
+        self.assertEqual(result["status"], "indicative")
+        self.assertIn("سیگنال خرید یا فروش نیست", result["summary"])
+        self.assertTrue(result["signals"])
