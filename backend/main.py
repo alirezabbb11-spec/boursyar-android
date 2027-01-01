@@ -3121,6 +3121,16 @@ def _fundamental_cost_estimate_for_company(api_key, slug):
     return adjusted_costs, cached_datasets
 
 
+def _fundamental_missing_uncached_datasets(dataset_catalog, required_datasets, cached_datasets):
+    """Return only required datasets that are unavailable and not already cached."""
+    cached = set(cached_datasets or [])
+    return [
+        key for key in required_datasets
+        if (key not in dataset_catalog or dataset_catalog[key].get("available") is False)
+        and key not in cached
+    ]
+
+
 def _fundamental_fetch_cached(cache_key, url, api_key, params, ttl):
     def fetch():
         response = requests.get(
@@ -3152,6 +3162,77 @@ def _fundamental_assessment(score, scored):
     return "دارای ریسک بنیادی قابل توجه"
 
 
+def _fundamental_industry_profile(industry_name):
+    """Avoid applying industrial leverage thresholds to financial companies."""
+    name = str(industry_name or "").strip().lower()
+    financial_terms = (
+        "بانک", "بانکی", "بیمه", "سرمایه گذاری", "سرمایه‌گذاری",
+        "اعتباری", "لیزینگ", "کارگزاری", "مالی"
+    )
+    if any(term in name for term in financial_terms):
+        return {
+            "profile": "financial",
+            "label": "مالی",
+            "excluded_metrics": ["debt_to_equity"],
+            "note": (
+                "نسبت بدهی به حقوق صاحبان سهام در امتیاز این شرکت لحاظ نشده؛ "
+                "برای ارزیابی تخصصی شرکت‌های مالی، شاخص‌هایی مانند کفایت سرمایه "
+                "و مطالبات غیرجاری لازم است که در این گزارش دریافت نمی‌شوند."
+            )
+        }
+    return {
+        "profile": "general",
+        "label": "عمومی",
+        "excluded_metrics": [],
+        "note": (
+            "آستانه‌های امتیازدهی عمومی‌اند و جایگزین مقایسه تخصصی با شرکت‌های "
+            "هم‌صنعت نیستند."
+        )
+    }
+
+
+def _fundamental_technical_assessment(metrics):
+    """Summarise indicators without producing a price forecast or trade signal."""
+    signals = []
+    rsi = metrics.get("rsi_14")
+    macd = metrics.get("macd_histogram_rial")
+    adx = metrics.get("adx_14")
+    close = metrics.get("latest_close_price_rial")
+    sma = metrics.get("sma_20_rial")
+    ema = metrics.get("ema_20_rial")
+
+    if rsi is not None:
+        if rsi >= 70:
+            signals.append("RSI بالاتر از ۷۰ است؛ احتمال داغ‌شدن کوتاه‌مدت سهم وجود دارد.")
+        elif rsi <= 30:
+            signals.append("RSI پایین‌تر از ۳۰ است؛ سهم ممکن است در وضعیت فروش افراطی باشد.")
+        else:
+            signals.append("RSI خارج از محدوده‌های متعارف اشباع خرید و فروش است.")
+    if macd is not None:
+        signals.append("هیستوگرام MACD مثبت است." if macd > 0 else
+                       "هیستوگرام MACD منفی است." if macd < 0 else
+                       "هیستوگرام MACD نزدیک صفر است.")
+    if adx is not None:
+        signals.append("ADX از قدرت روند قابل توجه حکایت دارد." if adx >= 25 else
+                       "ADX هنوز قدرت روند بالایی را تأیید نمی‌کند.")
+    if close is not None and sma is not None and ema is not None:
+        if close > sma and close > ema:
+            signals.append("قیمت پایانی بالاتر از SMA20 و EMA20 قرار دارد.")
+        elif close < sma and close < ema:
+            signals.append("قیمت پایانی پایین‌تر از SMA20 و EMA20 قرار دارد.")
+        else:
+            signals.append("جایگاه قیمت نسبت به میانگین‌های ۲۰روزه یکدست نیست.")
+
+    return {
+        "status": "indicative" if signals else "insufficient_data",
+        "summary": (
+            "این جمع‌بندی صرفاً توصیف شاخص‌های موجود است و سیگنال خرید یا فروش نیست."
+            if signals else "داده تکنیکال کافی برای جمع‌بندی وجود ندارد."
+        ),
+        "signals": signals
+    }
+
+
 def _fundamental_number(row, key):
     value = row.get(key) if isinstance(row, dict) else None
     return None if value is None else number(value)
@@ -3174,9 +3255,10 @@ def estimate_fundamental_analysis(symbol: str, authorization: str = Header(defau
             raise HTTPException(status_code=404, detail="نماد در فهرست شرکت‌های FundAI پیدا نشد")
         dataset_catalog = _fundai_dataset_catalog(api_key)
         required_datasets = ["ratios", "statements_ttm", "sales_raw", "prices", "technical"]
-        unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
         estimate, cached_datasets = _fundamental_cost_estimate_for_company(api_key, company.get("slug"))
-        unavailable_datasets = [key for key in unavailable_datasets if key not in cached_datasets]
+        unavailable_datasets = _fundamental_missing_uncached_datasets(
+            dataset_catalog, required_datasets, cached_datasets
+        )
         total = sum(estimate.values())
         account_response = requests.get(
             "https://fundai.ir/api/data/v1/me/",
@@ -3233,11 +3315,19 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             raise HTTPException(status_code=404, detail="نماد در فهرست شرکت‌های FundAI پیدا نشد")
         dataset_catalog = _fundai_dataset_catalog(api_key)
         required_datasets = ["ratios", "statements_ttm", "sales_raw", "prices", "technical"]
-        unavailable_datasets = [key for key in required_datasets if key not in dataset_catalog or dataset_catalog[key].get("available") is False]
-        if unavailable_datasets:
-            raise HTTPException(status_code=403, detail="دسترسی حساب به این داده‌ها کامل نیست: " + ", ".join(unavailable_datasets) + "؛ هیچ درخواست پولی اجرا نشد.")
+        # Cached data remains usable even if the current account catalogue does not
+        # expose that dataset. Only unavailable, uncached data must block execution.
         estimate, cached_datasets = _fundamental_cost_estimate_for_company(api_key, company.get("slug"))
-        unavailable_datasets = [key for key in unavailable_datasets if key not in cached_datasets]
+        unavailable_datasets = _fundamental_missing_uncached_datasets(
+            dataset_catalog, required_datasets, cached_datasets
+        )
+        if unavailable_datasets:
+            raise HTTPException(
+                status_code=403,
+                detail="دسترسی حساب به داده‌های ذخیره‌نشده کامل نیست: "
+                + ", ".join(unavailable_datasets)
+                + "؛ هیچ درخواست پولی اجرا نشد."
+            )
         estimated_total = sum(estimate.values())
         if estimated_total > max_credits:
             raise HTTPException(status_code=409, detail=f"برآورد هزینه {estimated_total} اعتبار است و از سقف تأییدشده شما بیشتر است؛ هیچ داده پولی دریافت نشد.")
@@ -3329,6 +3419,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             "sales_growth_latest_vs_oldest_pct": sales_growth,
             "average_daily_traded_value_rial": avg_value,
             "daily_return_volatility_pct": volatility,
+            "latest_close_price_rial": closes[0] if closes else None,
             "rsi_14": _fundamental_number(technical_rows[0], "rsi_14") if technical_rows else None,
             "adx_14": _fundamental_number(technical_rows[0], "adx_14") if technical_rows else None,
             "macd_histogram_rial": _fundamental_number(technical_rows[0], "macd_histogram_rial") if technical_rows else None,
@@ -3370,7 +3461,6 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
         judge("net_margin_ttm_pct", "حاشیه سود خالص", lambda v: v >= 10, lambda v: v < 0)
         judge("ocf_to_net_profit_ttm", "پوشش سود با جریان نقد عملیاتی", lambda v: v >= 0.8, lambda v: v < 0)
         judge("sales_growth_latest_vs_oldest_pct", "روند فروش سه‌ماهه", lambda v: v > 0, lambda v: v < -10)
-        judge("debt_to_equity", "اهرم مالی", lambda v: v < 1, lambda v: v > 2)
         if metrics["pe_ttm"] is not None and metrics["pe_ttm"] <= 0:
             warnings.append("P/E غیرمثبت است؛ سودآوری جاری ممکن است منفی یا نامتعارف باشد.")
         if metrics["average_daily_traded_value_rial"] is not None and metrics["average_daily_traded_value_rial"] < 5_000_000_000:
@@ -3379,12 +3469,31 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             warnings.append("نوسان روزانه اخیر بالاست؛ اندازه موقعیت و حد ضرر باید محافظه‌کارانه باشد.")
 
         industry = company.get("industry") or {}
+        industry_profile = _fundamental_industry_profile(industry.get("name"))
+        if industry_profile["profile"] == "financial":
+            warnings.append(industry_profile["note"])
+        else:
+            judge("debt_to_equity", "اهرم مالی", lambda v: v < 1, lambda v: v > 2)
+
+        technical_assessment = _fundamental_technical_assessment(metrics)
         peers = [
             {"symbol": x.get("symbol"), "name": x.get("name")}
             for x in catalog
             if (x.get("industry") or {}).get("slug") == industry.get("slug")
             and x.get("symbol") != symbol and not x.get("fund_type")
         ][:8]
+        available_metric_count = sum(value is not None for value in metrics.values())
+        data_quality = {
+            "available_metrics": available_metric_count,
+            "total_metrics": len(metrics),
+            "coverage_pct": round(available_metric_count / max(1, len(metrics)) * 100, 1),
+            "fundamental_scored_metrics": scored,
+            "status": "adequate" if scored >= 4 else "limited",
+            "note": (
+                "پوشش داده‌ها فقط تعداد شاخص‌های دارای مقدار را نشان می‌دهد؛ "
+                "کامل‌بودن یا صحت منبع را تضمین نمی‌کند."
+            )
+        }
         charged = sum(number(x.get("credits_charged")) for x in (ratios, ttm, sales, prices, technical))
         remaining_headers = [x.get("credits_remaining") for x in (ratios, ttm, sales, prices, technical) if x.get("credits_remaining") is not None]
         return {
@@ -3392,9 +3501,13 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             "symbol": symbol,
             "company_name": company.get("name"),
             "industry": industry.get("name"),
+            "industry_profile": industry_profile,
             "industry_peer_count": len([x for x in catalog if (x.get("industry") or {}).get("slug") == industry.get("slug") and x.get("symbol") != symbol]),
             "industry_peers": peers,
+            "peer_comparison_performed": False,
             "metrics": metrics,
+            "data_quality": data_quality,
+            "technical_assessment": technical_assessment,
             "financial_statement_highlights": financial_highlights,
             "fundamental_score": score,
             "fundamental_score_max": scored,
@@ -3412,7 +3525,7 @@ async def run_fundamental_analysis(request: Request, authorization: str = Header
             "cached_datasets": cached_datasets,
             "credits_charged": charged,
             "credits_remaining": remaining_headers[-1] if remaining_headers else None,
-            "note": "این ارزیابی غربال اولیه است، نه پیش‌بینی قیمت. فهرست هم‌صنعتی‌ها برای مقایسه معرفی شده؛ رتبه‌بندی هم‌صنعتی در این نسخه انجام نمی‌شود. آستانه‌های امتیازدهی عمومی‌اند و باید با صنعت تطبیق داده شوند."
+            "note": "این ارزیابی غربال اولیه است، نه پیش‌بینی قیمت یا سیگنال خرید و فروش. هم‌صنعتی‌ها فقط معرفی شده‌اند و مقایسه عددی آن‌ها انجام نشده است. شاخص‌های تکنیکال صرفاً توصیفی‌اند. برای شرکت‌های مالی، نسبت بدهی به حقوق صاحبان سهام از امتیاز حذف شده است."
         }
     except HTTPException:
         raise
