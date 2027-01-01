@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.util.Base64
 import androidx.work.Worker
@@ -35,7 +37,7 @@ class PortfolioMonitorWorker(
             val positions = response.optJSONArray("positions") ?: JSONArray()
             val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureChannel(manager)
+            ensureChannels(manager)
 
             for (index in 0 until positions.length()) {
                 val row = positions.optJSONObject(index) ?: continue
@@ -66,6 +68,10 @@ class PortfolioMonitorWorker(
                     append("\nاین هشدار توصیه قطعی فروش نیست؛ وضعیت را در بورس‌یار بررسی کن.")
                 }
 
+                val critical = alertCode in CRITICAL_ALERT_CODES
+                val channelId = if (critical) CRITICAL_CHANNEL_ID else CAUTION_CHANNEL_ID
+                val titlePrefix = if (critical) "هشدار مهم فروش" else "هشدار احتیاط"
+
                 val intent = Intent(applicationContext, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }
@@ -77,14 +83,21 @@ class PortfolioMonitorWorker(
                         (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
                 )
                 val builder = if (Build.VERSION.SDK_INT >= 26) {
-                    Notification.Builder(applicationContext, CHANNEL_ID)
+                    Notification.Builder(applicationContext, channelId)
                 } else {
                     @Suppress("DEPRECATION")
-                    Notification.Builder(applicationContext)
+                    Notification.Builder(applicationContext).apply {
+                        setSound(
+                            RingtoneManager.getDefaultUri(
+                                if (critical) RingtoneManager.TYPE_ALARM else RingtoneManager.TYPE_NOTIFICATION
+                            )
+                        )
+                        setDefaults(Notification.DEFAULT_VIBRATE)
+                    }
                 }
                 val notification = builder
                     .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                    .setContentTitle("هشدار فروش بورس‌یار: $symbol")
+                    .setContentTitle("$titlePrefix بورس‌یار: $symbol")
                     .setContentText(alertText)
                     .setStyle(Notification.BigTextStyle().bigText(body))
                     .setContentIntent(pendingIntent)
@@ -144,28 +157,59 @@ class PortfolioMonitorWorker(
         }
     }
 
-    private fun ensureChannel(manager: NotificationManager) {
+    private fun ensureChannels(manager: NotificationManager) {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "هشدارهای فروش بورس‌یار",
+            val notificationAudio = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val alarmAudio = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
+            val cautionChannel = NotificationChannel(
+                CAUTION_CHANNEL_ID,
+                "هشدار احتیاط بورس‌یار",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "صدای کوتاه برای نزدیک‌شدن سهم به محدوده‌های حساس"
+                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), notificationAudio)
+            }
+            val criticalChannel = NotificationChannel(
+                CRITICAL_CHANNEL_ID,
+                "هشدار مهم فروش بورس‌یار",
                 NotificationManager.IMPORTANCE_HIGH
-            )
-            channel.description = "هشدارهای مهم مربوط به سهام موجود در سبد پایش"
-            manager.createNotificationChannel(channel)
+            ).apply {
+                description = "صدای هشدار متمایز برای سیگنال‌های مهم فروش"
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    alarmAudio
+                )
+            }
+            manager.createNotificationChannel(cautionChannel)
+            manager.createNotificationChannel(criticalChannel)
         }
     }
 
     companion object {
         const val PREFS = "boursyar_secure"
         const val KEY_ALIAS = "boursyar_access_token_key"
-        const val CHANNEL_ID = "boursyar_sell_alerts"
+        const val CAUTION_CHANNEL_ID = "boursyar_sell_caution_v2"
+        const val CRITICAL_CHANNEL_ID = "boursyar_sell_critical_v2"
         const val UNIQUE_WORK_NAME = "boursyar_portfolio_sell_monitor"
         val ALERT_CODES = setOf(
             "stop_loss",
             "target_reached",
             "near_stop_loss",
             "near_target",
+            "strong_sell_warning",
+            "sell_watch"
+        )
+        val CRITICAL_ALERT_CODES = setOf(
+            "stop_loss",
+            "target_reached",
             "strong_sell_warning",
             "sell_watch"
         )
