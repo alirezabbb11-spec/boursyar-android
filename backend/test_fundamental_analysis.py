@@ -69,6 +69,13 @@ class FundamentalCostEstimateTests(unittest.TestCase):
         self.assertEqual(_fundamental_assessment(5, 6), "قوی‌تر از نظر داده‌های موجود")
         self.assertEqual(_fundamental_assessment(2, 6), "دارای ریسک بنیادی قابل توجه")
 
+    def test_preflight_estimate_does_not_reference_analysis_scoring_state(self):
+        import inspect
+        from main import estimate_fundamental_analysis
+        source = inspect.getsource(estimate_fundamental_analysis)
+        self.assertNotIn("scored", source)
+        self.assertNotIn("warnings.append", source)
+
 
 if __name__ == "__main__":
     unittest.main()
